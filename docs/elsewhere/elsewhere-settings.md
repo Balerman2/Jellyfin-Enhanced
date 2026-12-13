@@ -27,7 +27,7 @@ Set up the shared TMDB key first, then choose the Elsewhere features you want. T
 1. Enter your **TMDB API Key**. Click **Test** beside it and read the feedback. This checks the entered key through Jellyfin, including an unsaved key; it does not save configuration.
 2. Turn on **Enable Elsewhere**. Enter the key first if this checkbox is disabled.
 3. Choose **Default Region**, such as `US`, `GB`, `DE`, or `AU`. Optionally configure **Default Providers**, **Ignore Providers**, and **Custom Branding**.
-4. Turn on any review or release-date features you want, then click **Save Settings**.
+4. Turn on any review or release-date features you want, then click **Apply** to save the key.
 5. Reload the client and open a supported item detail page.
 
 ??? note "Configured key versus tested key"
@@ -48,10 +48,10 @@ Follow [Setup](#setup) to apply these server settings, then use the sections bel
 | --- | --- | --- |
 | **Enable Elsewhere** | On | Enables the detail-page provider panel with a configured TMDB key or, without one, the Seerr integration. |
 | **TMDB API Key** | Empty | Supplies the server-side key shared by TMDB-backed features. |
-| **Default Region** | `US` | Sets the automatic search country unless the viewer chooses a personal default. Empty falls back to `US`. |
+| **Default Region** | `US` | Sets the automatic search country and the release-date country unless the viewer chooses a personal default. Empty falls back to `US`. |
 | **Default Providers** | Empty | Shows all subscription providers when empty; otherwise permits only exact provider names. |
 | **Ignore Providers** | Empty | Hides matching provider names after **Default Providers** is applied. |
-| **Use each user's Seerr streaming region** | Off | Looks providers up in each user's Seerr **Streaming Region** (their own Seerr setting, else Seerr's global one, else US as Seerr does) instead of the Default Region or the user's own Elsewhere country; needs the Seerr integration. Falls back to the Default Region if Seerr gives none. Applies to the Elsewhere panel, Seerr poster logos, and the More Info modal's streaming row. |
+| **Use each user's Seerr streaming region** | Off | Uses each user's Seerr **Streaming Region** (their own Seerr setting, else Seerr's global one, else US as Seerr does) ahead of the user's own Elsewhere country and the Default Region; needs the Seerr integration. If Seerr cannot be read, the Elsewhere country or the Default Region applies. Applies to the Elsewhere panel, Seerr poster logos, the More Info modal's streaming row, and release dates on item details and the Requests page. |
 | **Per-season providers** | On | Enables automatic season lookup for default/aired-order series; users can opt out. |
 | **Custom Branding Message** | Empty | Replaces the unavailable heading when no filtered automatic providers or season groups remain. |
 | **Custom Branding Icon URL** | Empty | Adds an optional icon beside a nonempty custom message. |
@@ -61,7 +61,7 @@ Follow [Setup](#setup) to apply these server settings, then use the sections bel
 
 Choose the main country for your server's provider results.
 
-Choose **Default Region** and click **Save Settings**. Viewers inherit it until they save **Default Search Country** in the provider panel's [Search Settings](#search-settings).
+Choose **Default Region**. Viewers inherit it until they save **Default Search Country** in the provider panel's [Search Settings](#search-settings).
 
 ??? info "Country defaults and suggestions"
 
@@ -74,7 +74,7 @@ Choose **Default Region** and click **Save Settings**. Viewers inherit it until 
 Limit automatic results and Seerr poster logos to the services you want. Leave **Default Providers** blank to allow all TMDB subscription providers.
 
 1. Enter provider names, separated by commas or newlines. Copy names exactly, including capitalization.
-2. Click **Save Settings**.
+2. The change saves on its own.
 
 For example:
 
@@ -97,7 +97,7 @@ The [provider suggestion list](https://cdn.jsdelivr.net/gh/n00bcodr/Jellyfin-Els
 Hide services from automatic results and Seerr poster logos. **Ignore Providers** applies after **Default Providers**, so an exclusion wins even if you allowed that service.
 
 1. Enter names or patterns in **Ignore Providers**, separated by commas or newlines.
-2. Click **Save Settings**.
+2. The change saves on its own.
 
 For simple exclusions:
 
@@ -170,7 +170,7 @@ Per-user settings:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Default Search Country** | Empty; inherits admin country | Sets your automatic country and the manual-search fallback country. |
+| **Default Search Country** | Empty; inherits admin country | Sets your automatic country, the manual-search fallback country, and your release-date country. |
 | **Search Other Countries (leave empty to use default)** | Empty list | Replaces the manual-search country list when nonempty. |
 | **Providers (leave empty to show all available)** | Empty list | Selects exact provider names for manual searches only. |
 | **Show providers per season (when seasons differ)** | On | Enables your automatic season lookup; shown only when the admin permits it. |
@@ -221,7 +221,7 @@ Show your own heading when no filtered automatic providers or season groups rema
 3. Optionally add an icon, either way:
     - **Upload Icon:** drop or pick a PNG, JPG, GIF, WebP or SVG file. It is stored on the server straight away and used instead of the icon URL; the bin button removes it.
     - **Custom Branding Icon URL:** each viewer's browser loads the icon, so use a web address it can open, such as `https://example.com/logo.png`, or a path Jellyfin serves, such as `/web/favicons/touchicon.png`. A file path on the server, such as `/config/logo.png`, doesn't work. If the admin page can't load the image, a warning appears under the field.
-4. Click **Save Settings** and reload the client.
+4. Reload the client.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -249,7 +249,7 @@ Read TMDB community reviews on movie and series pages. See [TMDB Reviews](elsewh
 
 1. Configure and test **TMDB API Key**. Keep **Enable Elsewhere** on to edit the review controls.
 2. Turn on **Show TMDB Reviews** and, optionally, **Expand reviews by default**.
-3. Click **Save Settings** and reload the client.
+3. Reload the client.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -273,7 +273,7 @@ Show the top AniList user reviews for anime on movie and series pages. See [AniL
 ### How to use
 
 1. Make sure AniList is a metadata provider for your anime library, so items have an AniList ID.
-2. Turn on **Show AniList Reviews**, click **Save Settings**, and reload the client.
+2. Turn on **Show AniList Reviews**, and reload the client.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -301,7 +301,7 @@ Add a **Translate** button to English TMDB and AniList reviews. See [Review Tran
 
 1. Turn on **Enable Review Translation** in [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=review-translation).
 2. Optionally enter your **LibreTranslate URL** (and **API Key** if your instance needs one) for browsers without a built-in translator.
-3. Click **Save Settings** and reload the client.
+3. Click **Apply** and reload the client.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -327,7 +327,7 @@ Let viewers share text reviews and/or star ratings on your server. Local reviews
 
 ### How to use
 
-1. Turn on **Enable User Written Reviews** in [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=user-reviews), click **Save Settings**, and reload the client.
+1. Turn on **Enable User Written Reviews** in [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=user-reviews), and reload the client.
 2. On an eligible detail page, expand **Reviews ({count})** and click **Write a Review** if you have no review for that item, or **Edit** on your existing review.
 
 See [User Reviews](elsewhere-features.md#user-reviews) for writing, editing, deletion, character limits, and the picker limitation.
@@ -369,7 +369,7 @@ Choose whose reviews other viewers can see, and remove reviews when needed. Loca
 Detail pages show the average of visible rated local reviews out of ten. For example, 3- and 4-star reviews average to 7; text-only reviews do not contribute.
 
 1. Keep **Enable User Written Reviews** on and turn on **Show average user rating on poster cards**.
-2. Enable rating tags: use the admin **Enable Rating Tags** in **Display**, or your personal **Show Rating Tags** preference.
+2. Enable rating tags: use the admin **Enable Rating Tags** in **Media Tags** → **Groups** → **Rating**, or your personal **Show Rating Tags** preference.
 3. Choose whether **Show a dash on posters for unrated items** should show a dash when no visible rated-review average exists.
 
 See [Tags](../enhanced/tags.md) for rating-tag placement and supported card contexts.
@@ -424,19 +424,19 @@ Show movie release dates and television air dates beside detail-page metadata. S
 ### How to use
 
 1. Configure the shared **TMDB API Key**.
-2. Turn on **Show Release/Air Date** under [**Release Dates**](../open-in-jellyfin.md?tab=elsewhere&card=release-dates), then click **Save Settings**.
+2. Turn on **Show Release/Air Date** under [**Release Dates**](../open-in-jellyfin.md?tab=elsewhere&card=release-dates).
 3. Reload the client and open an identifiable movie, series, season, or episode.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Show Release/Air Date** | Off | Enables release/air-date chips with a configured key and resolvable date data. |
-| **Default Region** | `US` | Sets movie release-date country preference, followed by US and then other available regions. |
+| **Default Region** | `US` | Sets the movie release-date country for users who have not chosen their own, followed by US and then other available regions. |
 
 Dates use your locale's format and preserve the calendar day. Missing dates leave out the chip. This feature does not require **Enable Elsewhere**.
 
 ??? note "Country preference and child items"
 
-    Your personal **Default Search Country** does not affect movie release dates. Child pages need a parent-series TMDB ID, even when an episode uses its Jellyfin premiere date.
+    Movie release dates follow your Seerr **Streaming Region** when the admin turns on **Use each user's Seerr streaming region**, otherwise your **Default Search Country**, otherwise the **Default Region**. The Requests page's digital date follows the same order. Child pages need a parent-series TMDB ID, even when an episode uses its Jellyfin premiere date.
 
 ## Integration with Seerr
 
@@ -446,7 +446,7 @@ Show subscription-provider logos on JE's Seerr cards inside Jellyfin, including 
 
 1. Complete [Seerr connection setup](../seerr/seerr-settings.md).
 2. Configure the shared **TMDB API Key** in [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=tmdb).
-3. Open [**Seerr**](../open-in-jellyfin.md?tab=seerr&card=discovery-ui-extras), turn on **Show Streaming Providers on Posters**, and click **Save Settings**.
+3. Open [**Seerr**](../open-in-jellyfin.md?tab=seerr&card=discovery-ui-extras), turn on **Show Streaming Providers on Posters**.
 4. Reload the client and browse JE's Seerr cards. For Jellyfin search cards, keep **Show Seerr Results in Search** on.
 
 Admin settings in **Seerr**, except the TMDB key:
@@ -540,7 +540,7 @@ If the whole client enhancement is absent, start with [installation troubleshoot
 
 Check the key and the item's TMDB link first. The server also needs a working connection to TMDB.
 
-1. Check **Enable Elsewhere**, test **TMDB API Key**, click **Save Settings**, and reload.
+1. Check **Enable Elsewhere**, test **TMDB API Key**, click **Apply**, and reload.
 2. Confirm the detail section has a matching TMDB movie/TV external link. A metadata ID alone is not enough.
 3. For a season without that link, check the parent TMDB ID, aired/default order, season number, and both season settings.
 4. Check DNS, internet connectivity, and firewall rules on the server or inside its container. TMDB API access starts from Jellyfin.

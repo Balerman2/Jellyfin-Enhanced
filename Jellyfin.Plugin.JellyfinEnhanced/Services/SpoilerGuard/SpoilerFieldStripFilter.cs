@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.JellyfinEnhanced.Configuration;
+using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Search;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -131,23 +133,45 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         private readonly IUserManager _userManager;
         private readonly IUserDataManager _userDataManager;
         private readonly SpoilerNextUnwatchedService _nextUnwatched;
+        private readonly IDtoService? _dtoService;
 
         public SpoilerFieldStripFilter(
             SpoilerUserResolver resolver,
             ILibraryManager libraryManager,
             IUserManager userManager,
             IUserDataManager userDataManager,
-            SpoilerNextUnwatchedService nextUnwatched)
+            SpoilerNextUnwatchedService nextUnwatched,
+            IDtoService? dtoService = null)
         {
             _resolver = resolver;
             _libraryManager = libraryManager;
             _userManager = userManager;
             _userDataManager = userDataManager;
             _nextUnwatched = nextUnwatched;
+            _dtoService = dtoService;
         }
 
         public Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
         {
+            // A metadata save (POST /Items/{itemId}) is checked before it runs,
+            // so the stripped values the editor was shown are not written over
+            // the stored ones (#1156).
+            if (IsItemUpdateRoute(context))
+            {
+                if (JellyfinEnhanced.Instance?.Configuration is { SpoilerBlurEnabled: true } updateCfg
+                    && !KeepHiddenFieldsOnUpdate(context, updateCfg))
+                {
+                    // The check failed for a user who guards titles: saving as sent could
+                    // write stripped values over real ones, so nothing is saved.
+                    context.Result = new ObjectResult("Spoiler Guard could not check this save for hidden fields, so nothing was saved. Try again, or turn Spoiler Guard off for this title first.")
+                    {
+                        StatusCode = StatusCodes.Status409Conflict,
+                    };
+                    return Task.CompletedTask;
+                }
+                return next();
+            }
+
             // Sync fast-path bail order — three short-circuit checks before
             // we touch anything expensive. Returns the original Task<>
             // unchanged so non-matching routes pay zero overhead.
@@ -173,6 +197,147 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             if (!rv.TryGetValue("controller", out var controller) || controller == null) return false;
             if (!rv.TryGetValue("action", out var action) || action == null) return false;
             return _routes.ContainsKey((controller, action));
+        }
+
+        private static bool IsItemUpdateRoute(ActionExecutingContext context)
+        {
+            var rv = context.ActionDescriptor.RouteValues;
+            return rv != null
+                && rv.TryGetValue("controller", out var controller) && controller == "ItemUpdate"
+                && rv.TryGetValue("action", out var action) && action == "UpdateItem";
+        }
+
+        /// <summary>
+        /// Puts the stored value back on every field of a posted item update that this user only saw
+        /// stripped. It rebuilds the item for the poster as stored and through <see cref="StripItem"/>
+        /// exactly as their client receives it, and hands both to <see cref="SpoilerItemUpdateMerge"/>.
+        /// A title outside the user's Spoiler Guard scope strips nothing, so the save goes through unchanged.
+        /// A watched title in scope is checked against what the strip shows while it is unwatched, since
+        /// the editor may have been opened before it was watched.
+        /// </summary>
+        /// <returns>False when the check failed for a user who guards titles, so the save must not run.</returns>
+        private bool KeepHiddenFieldsOnUpdate(ActionExecutingContext context, PluginConfiguration cfg)
+        {
+            var guarded = false;
+            try
+            {
+                if (!context.ActionArguments.TryGetValue("request", out var body) || body is not BaseItemDto posted) return true;
+                if (!context.ActionArguments.TryGetValue("itemId", out var idArg) || idArg is not Guid itemId || itemId == Guid.Empty) return true;
+                var userId = _resolver.ResolveUserId(context.HttpContext) ?? Guid.Empty;
+                if (userId == Guid.Empty) return true;
+                var userState = _resolver.LoadUserState(context.HttpContext, userId);
+                guarded = userState.Series.Count > 0 || userState.Movies.Count > 0 || userState.Collections.Count > 0;
+                if (_dtoService == null)
+                {
+                    _resolver.WarnRateLimited("fieldstrip-update-no-dto", "Spoiler Guard cannot check metadata saves for hidden fields: Jellyfin's item service is unavailable.");
+                    return !guarded;
+                }
+
+                var item = _libraryManager.GetItemById(itemId);
+                var user = _userManager.GetUserById(userId);
+                if (item == null || user == null) return true;
+
+                // Same field set as the item page the editor loads from (all fields, with user data).
+                var options = new DtoOptions(true);
+                var stored = _dtoService.GetBaseItemDto(item, options, user);
+                if (!guarded)
+                {
+                    KeepPlaceholderOverview(posted, stored, cfg);
+                    return true;
+                }
+
+                var users = new UserLookupMemo(_userManager);
+                var movieScope = MovieScopeBatch.ForRequest(context.HttpContext, userState);
+                var unwatched = _dtoService.GetBaseItemDto(item, options, user);
+                MarkUnwatched(unwatched);
+                // Full strip, ignoring advanced mode's per-category reveals: the episode's category may have
+                // changed since the editor loaded it (another episode was watched), so this covers any of them.
+                StripItem(unwatched, userState, cfg, userId, users, movieScope, fullStrip: true);
+                if (!SpoilerItemUpdateMerge.HidesSavedFields(stored, unwatched))
+                {
+                    // Spoiler Guard hides nothing the editor saves on this title for this user.
+                    KeepPlaceholderOverview(posted, stored, cfg);
+                    return true;
+                }
+
+                var sawRealValues = SpoilerItemUpdateMerge.ShowsHiddenValues(posted, stored, unwatched, RevealableFields(stored, userState, cfg));
+                KeepPlaceholderOverview(posted, stored, cfg);
+
+                // Blank character names in the post are the strip's own only when title replacement applies.
+                var rolesStripped = !sawRealValues && ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles);
+
+                var shown = _dtoService.GetBaseItemDto(item, options, user);
+                StripItem(shown, userState, cfg, userId, users, movieScope);
+                SpoilerItemUpdateMerge.Restore(posted, stored, shown, keepBlankRoles: rolesStripped);
+
+                // The editor may have loaded the title while it was still unwatched and been saved after it
+                // was watched, so unless the post still carries values that strip hides (the editor showed the
+                // real ones), the fields the strip no longer touches are also checked against what this
+                // user's strip shows for the unwatched title.
+                if (!sawRealValues)
+                {
+                    SpoilerItemUpdateMerge.Restore(posted, stored, unwatched, onlyWhereUnchangedIn: shown, keepBlankRoles: rolesStripped);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _resolver.WarnRateLimited(
+                    "fieldstrip-update:" + ex.GetType().FullName,
+                    $"Spoiler Guard could not check a metadata save for hidden fields{(guarded ? "; the save was refused" : string.Empty)}. {ex.GetType().Name}: {ex.Message}");
+                return !guarded;
+            }
+        }
+
+        /// <summary>
+        /// Puts the description back when the posted one is exactly the admin's Spoiler Guard placeholder.
+        /// That text only comes from an editor that loaded the title while it was protected, so it is never
+        /// real metadata, whatever the title's state is now.
+        /// </summary>
+        private static void KeepPlaceholderOverview(BaseItemDto posted, BaseItemDto stored, PluginConfiguration cfg)
+        {
+            var placeholder = SanitizePlaceholder(cfg.SpoilerOverviewPlaceholder);
+            if (!string.IsNullOrEmpty(placeholder) && !string.IsNullOrEmpty(stored.Overview) && stored.Overview != placeholder
+                && string.Equals(posted.Overview?.Trim(), placeholder, StringComparison.Ordinal))
+            {
+                posted.Overview = stored.Overview;
+            }
+        }
+
+        /// <summary>
+        /// The saved fields advanced mode may show on an episode in some category (next episode or current
+        /// season) while hiding the rest, so the editor may have had their real values on a stripped load.
+        /// </summary>
+        private static HashSet<string> RevealableFields(BaseItemDto item, UserSpoilerBlur userState, PluginConfiguration cfg)
+        {
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            if (!cfg.SpoilerAdvancedMode || userState.Prefs?.UseAdvancedCategories == false
+                || item.Type != Jellyfin.Data.Enums.BaseItemKind.Episode)
+            {
+                return fields;
+            }
+
+            foreach (var reveal in new[] { RevealFor(SpoilerEpisodeCategory.NextEpisode, cfg), RevealFor(SpoilerEpisodeCategory.CurrentSeason, cfg) })
+            {
+                if (reveal.Title) fields.UnionWith(SpoilerItemUpdateMerge.TitleFields);
+                if (reveal.Overview) fields.Add(nameof(BaseItemDto.Overview));
+                if (reveal.Ratings) fields.UnionWith(SpoilerItemUpdateMerge.RatingFields);
+            }
+
+            return fields;
+        }
+
+        /// <summary>
+        /// Clears the watched state on a freshly built copy of the item, so <see cref="StripItem"/> shows
+        /// what this user saw while the title was still unwatched.
+        /// </summary>
+        private static void MarkUnwatched(BaseItemDto item)
+        {
+            if (item.UserData == null) return;
+            item.UserData.Played = false;
+            item.UserData.PlaybackPositionTicks = 0;
+            if (item.RecursiveItemCount.HasValue) item.UserData.UnplayedItemCount = item.RecursiveItemCount;
         }
 
         private async Task RunFieldStripAsync(
@@ -217,7 +382,9 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
 
             try
             {
-                StripIfApplicable(executed.Result, userState, cfg, userId, context);
+                // One user read for the whole response, however many items fall
+                // back on a server-side watched check (per invocation, never kept).
+                StripIfApplicable(executed.Result, userState, cfg, userId, new UserLookupMemo(_userManager), context);
             }
             catch (Exception ex)
             {
@@ -239,6 +406,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             UserSpoilerBlur userState,
             PluginConfiguration cfg,
             Guid userId,
+            UserLookupMemo users,
             ActionExecutingContext context)
         {
             // ObjectResult covers most MVC return shapes, but JsonResult /
@@ -256,15 +424,18 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             }
             if (objectResult.Value == null) return;
 
+            // One collection-scope batch for every movie in this response, shared with
+            // the native poster stamper that runs on the same response.
+            var movieScope = MovieScopeBatch.ForRequest(context.HttpContext, userState);
             switch (objectResult.Value)
             {
                 case BaseItemDto single:
-                    StripItem(single, userState, cfg, userId);
+                    StripItem(single, userState, cfg, userId, users, movieScope);
                     break;
                 case QueryResult<BaseItemDto> qr:
                     if (qr.Items != null)
                     {
-                        foreach (var item in qr.Items) StripItem(item, userState, cfg, userId);
+                        foreach (var item in qr.Items) StripItem(item, userState, cfg, userId, users, movieScope);
                     }
                     break;
                 case IEnumerable<BaseItemDto> seq:
@@ -279,20 +450,20 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                     var list = seq is List<BaseItemDto> alreadyList
                         ? alreadyList
                         : seq.ToList();
-                    foreach (var item in list) StripItem(item, userState, cfg, userId);
+                    foreach (var item in list) StripItem(item, userState, cfg, userId, users, movieScope);
                     if (!ReferenceEquals(list, seq))
                     {
                         objectResult.Value = list;
                     }
                     break;
                 case SearchHintResult shr:
-                    StripSearchHints(shr, userState, cfg, userId);
+                    StripSearchHints(shr, userState, cfg, userId, users, movieScope);
                     break;
                 // ImageInfo[] from /Items/{id}/Images. Path is raw
                 // filesystem. Look up the parent itemId from the route to
                 // determine if its series is in the spoiler list.
                 case IEnumerable<MediaBrowser.Model.Dto.ImageInfo> imgs:
-                    StripImageInfos(imgs, userState, cfg, userId, context);
+                    StripImageInfos(imgs, userState, cfg, userId, users, context);
                     break;
                 // Movies.GetMovieRecommendations returns a list of
                 // RecommendationDto wrappers, each holding a
@@ -301,13 +472,13 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                     foreach (var rec in recs)
                     {
                         if (rec?.Items == null) continue;
-                        foreach (var item in rec.Items) StripItem(item, userState, cfg, userId);
+                        foreach (var item in rec.Items) StripItem(item, userState, cfg, userId, users, movieScope);
                     }
                     break;
                 // PlaybackInfoResponse contains MediaSources[] with the
                 // same title-bearing fields as BaseItemDto's MediaSources.
                 case MediaBrowser.Model.MediaInfo.PlaybackInfoResponse pbi:
-                    StripPlaybackInfo(pbi, userState, cfg, userId, context);
+                    StripPlaybackInfo(pbi, userState, cfg, userId, users, context);
                     break;
                 default:
                     // Route was in the allowlist (so we *believed* it
@@ -337,14 +508,14 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             UserSpoilerBlur userState,
             PluginConfiguration cfg,
             Guid userId,
+            UserLookupMemo users,
             ActionExecutingContext context)
         {
-            if (!RouteParentIsSpoilerEpisode(context, userState, userId, out _)) return;
-            // Auxiliary "scrub title-bearing fields" path — only relevant when a
-            // title/overview strip is actually going to run for this user. Mirror
-            // the same admin-cap + user-opt-out semantics as ApplyStripping.
-            if (!ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles)
-                && !ShouldStrip(cfg.SpoilerStripOverview, userState.Prefs?.HideEpisodeDescriptions)) return;
+            if (!RouteParentIsSpoilerEpisode(context, userState, userId, users, out _)) return;
+            // Auxiliary "scrub title-bearing fields" path — only relevant when the
+            // title is replaced for this user. Mirror the same admin-cap +
+            // user-opt-out semantics as ApplyStripping.
+            if (!ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles)) return;
 
             foreach (var info in imgs)
             {
@@ -362,13 +533,13 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             UserSpoilerBlur userState,
             PluginConfiguration cfg,
             Guid userId,
+            UserLookupMemo users,
             ActionExecutingContext context)
         {
             if (pbi.MediaSources == null) return;
-            if (!RouteParentIsSpoilerEpisode(context, userState, userId, out var isMovie)) return;
+            if (!RouteParentIsSpoilerEpisode(context, userState, userId, users, out var isMovie)) return;
             // Same scrubbing gate as StripImageInfos — honor the user's opt-outs.
-            if (!ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles)
-                && !ShouldStrip(cfg.SpoilerStripOverview, userState.Prefs?.HideEpisodeDescriptions)) return;
+            if (!ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles)) return;
 
             foreach (var ms in pbi.MediaSources)
             {
@@ -426,6 +597,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             ActionExecutingContext context,
             UserSpoilerBlur userState,
             Guid userId,
+            UserLookupMemo users,
             out bool isMovie)
         {
             isMovie = false;
@@ -452,7 +624,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 {
                     isMovie = true;
                     if (!_resolver.IsMovieInSpoilerScope(userState,movieParent.Id)) return false;
-                    if (ResolvePlayedServerSide(userId, itemId)) return false;
+                    if (ResolvePlayedServerSide(users, userId, itemId)) return false;
                     return true;
                 }
                 if (parent is MediaBrowser.Controller.Entities.TV.Episode ep)
@@ -504,7 +676,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 if (!seriesId.HasValue || seriesId.Value == Guid.Empty) return false;
                 if (!userState.Series.ContainsKey(seriesId.Value.ToString("N"))) return false;
 
-                if (watchedCheck && ResolvePlayedServerSide(userId, itemId)) return false;
+                if (watchedCheck && ResolvePlayedServerSide(users, userId, itemId)) return false;
                 return true;
             }
             catch (Exception ex)
@@ -518,7 +690,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         }
 
         // Per-item strip. Mutates `item` in place when applicable; no-op otherwise.
-        private void StripItem(BaseItemDto item, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId)
+        private void StripItem(BaseItemDto item, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId, UserLookupMemo users, MovieScopeBatch movieScope, bool fullStrip = false)
         {
             if (item == null) return;
 
@@ -539,7 +711,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 // on state change. Series has no per-watched semantics so
                 // just hash the in-list state.
                 MutateImageTagsForCacheBust(item, cfg, watched: false, playbackPositionTicks: 0);
-                ApplyStripping(item, userState, cfg, userId);
+                ApplyStripping(item, userState, cfg, userId, users);
                 return;
             }
 
@@ -556,7 +728,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             if (item.Type == Jellyfin.Data.Enums.BaseItemKind.Movie)
             {
                 if (item.Id == Guid.Empty) return;
-                if (!_resolver.IsMovieInSpoilerScope(userState,item.Id)) return;
+                if (!_resolver.IsMovieInSpoilerScope(userState, item.Id, movieScope)) return;
                 bool moviePlayed;
                 long moviePlayPos = 0;
                 if (item.UserData != null)
@@ -566,7 +738,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 }
                 else
                 {
-                    moviePlayed = ResolvePlayedServerSide(userId, item.Id);
+                    moviePlayed = ResolvePlayedServerSide(users, userId, item.Id);
                 }
                 // Mutate ImageTags BEFORE the watched-skip. We want the
                 // URL to flip on watched-state change so an already-cached
@@ -574,7 +746,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 // movie played.
                 MutateImageTagsForCacheBust(item, cfg, moviePlayed, moviePlayPos);
                 if (moviePlayed) return;
-                ApplyStripping(item, userState, cfg, userId);
+                ApplyStripping(item, userState, cfg, userId, users);
                 return;
             }
 
@@ -602,7 +774,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 // since the extra exists as part of an episode whose
                 // very metadata the user has opted into hiding.
                 MutateImageTagsForCacheBust(item, cfg, watched: false, playbackPositionTicks: 0);
-                ApplyStripping(item, userState, cfg, userId);
+                ApplyStripping(item, userState, cfg, userId, users);
                 return;
             }
 
@@ -647,7 +819,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                     var totalIndicator = item.RecursiveItemCount.Value;
                     if (totalIndicator > 0 && unplayed < totalIndicator) seasonAnyWatched = true;
                 }
-                else if (HasWatchedAnyEpisodeInSeasonServerSide(userId, item.Id))
+                else if (HasWatchedAnyEpisodeInSeasonServerSide(users, userId, item.Id))
                 {
                     seasonAnyWatched = true;
                 }
@@ -656,7 +828,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 MutateImageTagsForCacheBust(item, cfg, seasonAnyWatched, playbackPositionTicks: 0,
                     seasonPosterVisible: !ShouldStrip(!cfg.SpoilerKeepSeasonPosters, userState.Prefs?.HideSeasonPosters));
                 if (seasonAnyWatched) return;
-                ApplyStripping(item, userState, cfg, userId);
+                ApplyStripping(item, userState, cfg, userId, users);
                 return;
             }
 
@@ -673,7 +845,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             }
             else
             {
-                played = ResolvePlayedServerSide(userId, item.Id);
+                played = ResolvePlayedServerSide(users, userId, item.Id);
             }
             // Same logic — mutate before watched-skip so the URL flips on
             // watched-state change. Episode has no
@@ -682,7 +854,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             MutateImageTagsForCacheBust(item, cfg, played, playbackPositionTicks: 0);
             if (played) return;
 
-            ApplyStripping(item, userState, cfg, userId, ResolveCategoryReveal(item, userState, cfg, userId, seriesId.Value));
+            ApplyStripping(item, userState, cfg, userId, users, fullStrip ? CategoryReveal.None : ResolveCategoryReveal(item, userState, cfg, userId, seriesId.Value));
         }
 
         // Advanced-mode category reveal for an unwatched episode of a guarded
@@ -729,11 +901,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         // (collection) the user has opted in. BoxSets are NOT direct
         // parents in Jellyfin's data model — they reference movies via
         // LinkedChildren.
-        private bool ResolvePlayedServerSide(Guid userId, Guid itemId)
+        private bool ResolvePlayedServerSide(UserLookupMemo users, Guid userId, Guid itemId)
         {
             try
             {
-                var jUser = _userManager.GetUserById(userId);
+                var jUser = users.Get(userId);
                 // Both branches return false, but for DIFFERENT reasons.
                 // When user/item are gone, "treat as unwatched → strip
                 // applies" is the safe default (we'd rather strip a
@@ -764,11 +936,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         // resolved (caller treats null as fail-CLOSED → strip all). Used
         // when the DTO's UserData is missing (enableUserData=false on
         // lite clients).
-        private long? ResolveWatchedThroughTicksServerSide(Guid userId, Guid itemId)
+        private long? ResolveWatchedThroughTicksServerSide(UserLookupMemo users, Guid userId, Guid itemId)
         {
             try
             {
-                var jUser = _userManager.GetUserById(userId);
+                var jUser = users.Get(userId);
                 if (jUser == null) return null;
                 var item = _libraryManager.GetItemById(itemId);
                 if (item == null) return null;
@@ -792,11 +964,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         // ItemCounts (TvShows.GetSeasons strips them by default unless
         // ?fields=ItemCounts is requested). Fail-closed on throw → return
         // false so strip applies (privacy > UX glitch).
-        private bool HasWatchedAnyEpisodeInSeasonServerSide(Guid userId, Guid seasonId)
+        private bool HasWatchedAnyEpisodeInSeasonServerSide(UserLookupMemo users, Guid userId, Guid seasonId)
         {
             try
             {
-                var jUser = _userManager.GetUserById(userId);
+                var jUser = users.Get(userId);
                 if (jUser == null) return false;
                 var seasonItem = _libraryManager.GetItemById(seasonId)
                     as MediaBrowser.Controller.Entities.TV.Season;
@@ -920,7 +1092,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         // We strip episode hints whose series is in the user's spoiler
         // list and that the user hasn't watched. Server-side, so all
         // clients benefit.
-        private void StripSearchHints(SearchHintResult result, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId)
+        private void StripSearchHints(SearchHintResult result, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId, UserLookupMemo users, MovieScopeBatch movieScope)
         {
             if (result?.SearchHints == null) return;
 
@@ -952,15 +1124,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                     if (actualItem is not MediaBrowser.Controller.Entities.TV.Episode ep) continue;
                     if (ep.SeriesId == Guid.Empty) continue;
                     if (!userState.Series.ContainsKey(ep.SeriesId.ToString("N"))) continue;
-                    if (ResolvePlayedServerSide(userId, hint.Id)) continue;
+                    if (ResolvePlayedServerSide(users, userId, hint.Id)) continue;
 
                     if (ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles) && hint.IndexNumber.HasValue && hint.ParentIndexNumber.HasValue)
                     {
                         hint.Name = $"Season {hint.ParentIndexNumber.Value}, Episode {hint.IndexNumber.Value}";
-                    }
-                    else if (ShouldStrip(cfg.SpoilerStripOverview, userState.Prefs?.HideEpisodeDescriptions))
-                    {
-                        hint.Name = SanitizePlaceholder(cfg.SpoilerOverviewPlaceholder);
                     }
                 }
                 else
@@ -971,8 +1139,8 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                     // is still nulled below to suppress autocomplete
                     // substring leak of any non-title-bearing match).
                     if (actualItem is not MediaBrowser.Controller.Entities.Movies.Movie) continue;
-                    if (!_resolver.IsMovieInSpoilerScope(userState,hint.Id)) continue;
-                    if (ResolvePlayedServerSide(userId, hint.Id)) continue;
+                    if (!_resolver.IsMovieInSpoilerScope(userState, hint.Id, movieScope)) continue;
+                    if (ResolvePlayedServerSide(users, userId, hint.Id)) continue;
                 }
 
                 // MatchedTerm echoes the substring of the ORIGINAL Name
@@ -980,12 +1148,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 // rewrite. e.g. user searches "Optimus" → MatchedTerm =
                 // "Optimus" from the raw pre-strip title. Null it so
                 // autocomplete doesn't surface the substring. Applies to
-                // both Episode and Movie hints — but only when the user
-                // hasn't opted out of all title/overview-bearing strips,
-                // otherwise the user explicitly wants those substrings
-                // visible.
-                if (ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles)
-                    || ShouldStrip(cfg.SpoilerStripOverview, userState.Prefs?.HideEpisodeDescriptions))
+                // both Episode and Movie hints — but only while titles are
+                // replaced for this user, otherwise they explicitly see
+                // those substrings anyway.
+                if (ShouldStrip(cfg.SpoilerReplaceTitle, userState.Prefs?.ReplaceEpisodeTitles))
                 {
                     hint.MatchedTerm = null;
                 }
@@ -1026,6 +1192,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             // the API ends up with the SAME URL as one that doesn't.
             var inputs = $"{item.Id:N}|{cfg?.SpoilerBlurEnabled == true}|{watched}|{cfg?.SpoilerBlurMode ?? "blur"}|{cfg?.SpoilerBlurIntensity ?? 40}|{cfg?.SpoilerBlurArtwork == true}|{cfg?.SpoilerKeepMoviePosters == true}|{playbackPositionTicks}";
             if (seasonPosterVisible) inputs += "|ksp";
+            if (cfg?.SpoilerKeepEpisodeThumbnails == true && item.Type == Jellyfin.Data.Enums.BaseItemKind.Episode) inputs += "|ket";
             var token = ShortHash(inputs);
 
             // Prefix the existing tag rather than replace it — preserves
@@ -1078,7 +1245,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         // for PlaybackPositionTicks when item.UserData is null
         // (enableUserData=false response shape). The userId arg is used
         // only by that fallback path.
-        private void ApplyStripping(BaseItemDto item, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId, CategoryReveal reveal = default)
+        private void ApplyStripping(BaseItemDto item, UserSpoilerBlur userState, PluginConfiguration cfg, Guid userId, UserLookupMemo users, CategoryReveal reveal = default)
         {
             // Effective per-item toggles: the base admin+user decision, minus
             // any advanced-mode category reveal for this specific episode.
@@ -1152,7 +1319,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                         // enableUserData=false). Server-side fallback so a
                         // half-watched movie still shows pre-resume-point
                         // chapter names instead of stripping all of them.
-                        watchedThroughTicks = ResolveWatchedThroughTicksServerSide(userId, item.Id);
+                        watchedThroughTicks = ResolveWatchedThroughTicksServerSide(users, userId, item.Id);
                     }
                 }
 
@@ -1287,8 +1454,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 // artwork content needs spoiler treatment for movies.
             }
 
-            // When title replacement OR overview strip is on, aggressively
-            // sanitize ALL title-bearing fields. The BaseItemDto has many
+            // When title replacement is on, aggressively sanitize ALL
+            // title-bearing fields. Description hiding alone must not: with
+            // the title visible there is nothing here to protect, and this
+            // would rewrite track names, paths and links (#1134). The BaseItemDto has many
             // nested surfaces that can leak the episode title in practice
             // (MediaSources[].Path → tag-cache StreamData → /Items
             // endpoint MediaStreams → nested MediaSources MediaStreams →
@@ -1297,8 +1466,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             // deny-by-default: aggressively null every field that COULD
             // carry the episode title. Future BaseItemDto fields added by
             // Jellyfin must be assumed-leaky until proven otherwise.
-            if (replaceTitle
-                || stripOverview)
+            if (replaceTitle)
             {
                 // Top-level title-bearing string fields.
                 // Path is replaced, not removed: jellyfin-web builds the Download filename from
@@ -1430,7 +1598,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                         }
                         else
                         {
-                            watchedThroughTicksForImg = ResolveWatchedThroughTicksServerSide(userId, item.Id);
+                            watchedThroughTicksForImg = ResolveWatchedThroughTicksServerSide(users, userId, item.Id);
                         }
                     }
                     foreach (var ch in item.Chapters)

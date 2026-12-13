@@ -656,7 +656,7 @@
 
                 if (results.length > 0 && itemsContainer) {
                     const createCard = item => createJellyseerrCard(item, isJellyseerrActive, jellyseerrUserFound);
-                    const slices = JE.discoveryFilter?.appendInSlices;
+                    const slices = JE.seamlessScroll?.appendInSlices;
                     if (slices) {
                         // The cards in view go in at once; the rest of the batch
                         // (off to the right of the row) is built in short slices
@@ -665,7 +665,7 @@
                         const rowId = collectionRowId;
                         const isCurrent = () => rowId === collectionRowId && lastProcessedQuery === query && itemsContainer.isConnected;
                         const rendering = slices(itemsContainer, results, createCard, {
-                            syncCount: JE.discoveryFilter.cardsInView(itemsContainer, { horizontal: true }),
+                            syncCount: JE.seamlessScroll.cardsInView(itemsContainer, { horizontal: true }),
                             isCurrent
                         });
                         batchRendering = rendering;
@@ -1010,8 +1010,8 @@
                     // sessionStorage, e.g. after a reload)
                     if (isJellyseerrActive && JE.pluginConfig?.JellyseerrShowGenreDiscovery !== false) {
                         Promise.all([
-                            JE.discoveryFilter?.fetchTmdbGenreList?.('tv', {})?.catch(() => {}),
-                            JE.discoveryFilter?.fetchTmdbGenreList?.('movie', {})?.catch(() => {})
+                            JE.discoveryEntry?.fetchTmdbGenreList?.('tv', {})?.catch(() => {}),
+                            JE.discoveryEntry?.fetchTmdbGenreList?.('movie', {})?.catch(() => {})
                         ]).catch(() => {});
                     }
                 } else if (Date.now() - startTime > timeout) {
@@ -1044,6 +1044,12 @@
         document.addEventListener('scroll', () => {
             toggleHoverPopoverLock(false);
             hideHoverPopover();
+            // The 4K popup is fixed-position under its button too, so it would float at stale coordinates.
+            // A scroll in the instant after it opened is the browser bringing the tapped control into view:
+            // keep the popup open and move it under the button again.
+            const openPopup = JE.internals.jellyseerrUi?.state?.active4KPopup;
+            if (openPopup && Date.now() - (openPopup.jeOpenedAt || 0) <= 300) JE.internals.jellyseerrUi?.position4KPopup?.(openPopup);
+            else closeFourKPopup();
         }, true);
 
         // Remove touch overlay when touching outside cards
@@ -1053,11 +1059,23 @@
             }
         }, { passive: true });
 
+        /**
+         * Closes the 4K popup and clears the shared reference so the arrow's toggle stays accurate.
+         * @param {HTMLElement|null} [popup] - The popup to close; another card's open popup is left alone.
+         */
+        function closeFourKPopup(popup) {
+            const ui = JE.internals.jellyseerrUi;
+            if (ui?.hide4KPopup && (!popup || ui.state.active4KPopup === popup)) {
+                ui.hide4KPopup();
+            } else {
+                (popup || document.querySelector('.jellyseerr-4k-popup'))?.remove();
+            }
+        }
+
         // Close 4K popup when clicking outside
         document.body.addEventListener('click', (e) => {
             if (!e.target.closest('.jellyseerr-button-group') && !e.target.closest('.jellyseerr-4k-popup')) {
-                const popup = document.querySelector('.jellyseerr-4k-popup');
-                if (popup) popup.remove();
+                closeFourKPopup();
             }
         });
 
@@ -1073,12 +1091,16 @@
                 if (action === 'request4k' && tmdbId) {
                     const popup = item.closest('.jellyseerr-4k-popup');
                     item.disabled = true;
-                    item.innerHTML = `<span>Requesting...</span><span class="jellyseerr-button-spinner"></span>`;
+                    item.innerHTML = `<span>${JE.t('jellyseerr_btn_requesting')}</span><span class="jellyseerr-button-spinner"></span>`;
 
                     // Find the original item data from the card
-                    const card = event.target.closest('.jellyseerr-card');
+                    // The popup is attached to document.body and the card's overview (with its
+                    // request button) is gone once the pointer leaves it, so use the item the
+                    // popup was opened for and keep the button's JSON only as a fallback.
+                    const card = item.jeSourceCard || event.target.closest('.jellyseerr-card');
                     const button = card?.querySelector('.jellyseerr-request-button');
-                    const searchResultItem = button?.dataset.searchResultItem ? JSON.parse(button.dataset.searchResultItem) : null;
+                    const searchResultItem = item.jeSourceItem
+                        || (button?.dataset.searchResultItem ? JSON.parse(button.dataset.searchResultItem) : null);
                     const titleText = card?.querySelector('.cardText-first bdi')?.textContent
                         || searchResultItem?.name
                         || searchResultItem?.title
@@ -1088,24 +1110,24 @@
 
                     try {
                         if (mediaType === 'tv') {
-                            if (popup) popup.remove();
+                            closeFourKPopup(popup);
                             showSeasonSelectionModal(tmdbId, 'tv', titleText, searchResultItem, true);
                             return;
                         }
 
                         if (JE.jellyseerrAPI.shouldShowAdvanced()) {
                             // Close popup and show advanced modal
-                            if (popup) popup.remove();
+                            closeFourKPopup(popup);
                             showMovieRequestModal(tmdbId, titleText, searchResultItem, true);
                         } else {
-                            const response = await requestMedia(tmdbId, 'movie', {}, true, searchResultItem); // true for 4K, pass searchResultItem for override rules
+                            const response = await requestMedia(tmdbId, 'movie', {}, true, searchResultItem); // true for 4K; Seerr applies its own rules to 4K requests
                             console.debug(`${logPrefix} Seerr 4K request response:`, response);
                             if (searchResultItem) {
                                 if (!searchResultItem.mediaInfo) searchResultItem.mediaInfo = {};
                                 searchResultItem.mediaInfo.status4k = 3;
                             }
-                            JE.toast('4K request submitted successfully!', 3000);
-                            if (popup) popup.remove();
+                            JE.toast(JE.t('jellyseerr_toast_4k_requested'), 3000);
+                            closeFourKPopup(popup);
 
                             // Refresh the results to update the UI
                             const query = new URLSearchParams(window.location.hash.split('?')[1])?.get('query');
@@ -1118,17 +1140,13 @@
                         if (JE.jellyseerrUI?.isQuotaError?.(error)) {
                             await JE.jellyseerrUI.showQuotaErrorDialog(error, 'movie');
                         } else {
-                            let errorMessage = 'Failed to request 4K version';
-                            if (error.status === 404) {
-                                errorMessage = 'User not found';
-                            } else if (error.responseJSON?.message) {
-                                errorMessage = error.responseJSON.message;
-                            }
+                            const hasReason = JE.jellyseerrUI.hasRequestReason?.(error);
+                            const errorMessage = (hasReason && JE.jellyseerrUI.requestErrorText?.(error)) || JE.t('jellyseerr_err_4k_failed');
                             // Escape API error before display to prevent reflected XSS
                             JE.toast(escapeHtml(errorMessage), 4000);
                         }
                         item.disabled = false;
-                        item.innerHTML = `<span>Request in 4K</span>`;
+                        item.innerHTML = `<span>${JE.t('jellyseerr_btn_request_4k')}</span>`;
                     }
                 }
                 return;
@@ -1178,14 +1196,7 @@
                             button.innerHTML = `${JE.jellyseerrUI.icons.request}<span>${JE.t('jellyseerr_btn_request')}</span>`;
                             return;
                         }
-                        let errorMessage;
-                        if (error.status === 404) {
-                            errorMessage = JE.t('jellyseerr_btn_user_not_found');
-                        } else if (error.responseJSON?.message) {
-                            errorMessage = error.responseJSON.message;
-                        } else {
-                            errorMessage = JE.t('jellyseerr_btn_error');
-                        }
+                        const errorMessage = JE.jellyseerrUI.requestErrorText?.(error) || JE.t('jellyseerr_btn_error');
                         // Escape API error before innerHTML to prevent reflected XSS
                         button.innerHTML = `<span>${escapeHtml(errorMessage)}</span>${JE.jellyseerrUI.icons.error}`;
                         button.classList.add('jellyseerr-button-error');

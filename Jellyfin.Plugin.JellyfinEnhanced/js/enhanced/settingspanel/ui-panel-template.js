@@ -34,6 +34,20 @@
     }
 
     /**
+     * The Media Tags section while its code (component group
+     * "settings-media-tags") is still loading: the hub's own pane id and
+     * heading, so the section nav and the phone's section list show it as
+     * usual. ui-panel.js builds the hub into this element when it arrives.
+     * @returns {string}
+     */
+    function buildMediaTagsPlaceholderHtml() {
+        return `<section class="je-pane" data-pane="media-tags" aria-busy="true">
+                        <h3 class="je-pane-title">${JE.icon(JE.IconName.TAG)} ${escapeHtml(JE.t('common_media_tags'))}</h3>
+                        <p class="je-pane-loading" role="status" style="margin: 0; font-size: 13px; color: rgba(255,255,255,0.68);">${escapeHtml(tWithFallback('panel_media_tags_loading', 'Loading Media Tags…'))}</p>
+                    </section>`;
+    }
+
+    /**
      * Builds the panel's inner HTML.
      * @param {object} ctx Shared panel context (theme constants) assembled in ui-panel.js.
      * @returns {string} HTML string assigned to the panel element's innerHTML.
@@ -168,7 +182,7 @@
                         <div>
                             <h3 style="margin: 0 0 12px 0; font-size: 18px; color: ${primaryAccentColor}; font-family: inherit;">${JE.t('panel_shortcuts_player')}</h3>
                             <div style="display: grid; gap: 8px; font-size: 14px;">
-                                ${['CycleAspectRatio', 'ShowPlaybackInfo', 'SubtitleMenu', 'CycleSubtitleTracks', 'CycleAudioTracks', 'IncreasePlaybackSpeed', 'DecreasePlaybackSpeed', 'ResetPlaybackSpeed', 'BookmarkCurrentTime', 'OpenEpisodePreview', 'SkipIntroOutro', 'FrameStepBack', 'FrameStepForward', 'DecreaseSubtitleOffset', 'IncreaseSubtitleOffset', 'SubtitleSync', 'JumpToLastPosition', 'JumpToPercentage'].map(action => {
+                                ${['CycleAspectRatio', 'ShowPlaybackInfo', 'SubtitleMenu', 'AudioMenu', 'CycleSubtitleTracks', 'CycleAudioTracks', 'IncreasePlaybackSpeed', 'DecreasePlaybackSpeed', 'ResetPlaybackSpeed', 'BookmarkCurrentTime', 'OpenEpisodePreview', 'SkipIntroOutro', 'FrameStepBack', 'FrameStepForward', 'DecreaseSubtitleOffset', 'IncreaseSubtitleOffset', 'SubtitleSync', 'JumpToLastPosition', 'JumpToPercentage'].map(action => {
                                     const a = (JE.pluginConfig.Shortcuts || []).find(s => s.Name === action);
                                     const fallbackLabel = a?.Label || action;
                                     const isDisabled = JE.state.activeShortcuts[action] === '';
@@ -219,6 +233,18 @@
                                 <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
                                     <input type="checkbox" id="longPress2xEnabled" ${JE.currentSettings.longPress2xEnabled ? 'checked' : ''} style="width:18px; height:18px; accent-color:${toggleAccentColor}; cursor:pointer;">
                                     <div><div style="font-weight:500;">${JE.t('panel_settings_long_press_2x_speed')}</div><div style="font-size:12px; color:rgba(255,255,255,0.6); margin-top:2px;">${JE.t('panel_settings_long_press_desc')}</div></div>
+                                </label>
+                            </div>
+                            <div style="margin-bottom: 16px; padding: 12px; background: ${presetBoxBackground}; border-radius: 6px; border-left: 3px solid ${toggleAccentColor};">
+                                <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
+                                    <input type="checkbox" id="pipButtonEnabled" ${JE.currentSettings.pipButtonEnabled ? 'checked' : ''} style="width:18px; height:18px; accent-color:${toggleAccentColor}; cursor:pointer;">
+                                    <div><div style="font-weight:500;">${JE.t('panel_settings_pip_button')}</div><div style="font-size:12px; color:rgba(255,255,255,0.6); margin-top:2px;">${JE.t('panel_settings_pip_button_desc')}</div></div>
+                                </label>
+                            </div>
+                            <div style="margin-bottom: 16px; padding: 12px; background: ${presetBoxBackground}; border-radius: 6px; border-left: 3px solid ${toggleAccentColor};">
+                                <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
+                                    <input type="checkbox" id="jumpBackButtonEnabled" ${JE.currentSettings.jumpBackButtonEnabled ? 'checked' : ''} style="width:18px; height:18px; accent-color:${toggleAccentColor}; cursor:pointer;">
+                                    <div><div style="font-weight:500;">${JE.t('panel_settings_jump_back_button')}</div><div style="font-size:12px; color:rgba(255,255,255,0.6); margin-top:2px;">${JE.t('panel_settings_jump_back_button_desc')}</div></div>
                                 </label>
                             </div>
                             <div style="margin-bottom: 16px; padding: 12px; background: ${presetBoxBackground}; border-radius: 6px; border-left: 3px solid ${toggleAccentColor};">
@@ -391,6 +417,12 @@
                             </div>
                             <div style="margin-bottom: 16px; padding: 12px; background: ${presetBoxBackground}; border-radius: 6px; border-left: 3px solid ${toggleAccentColor};">
                                 <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
+                                    <input type="checkbox" id="showItemBitrateToggle" ${JE.currentSettings.showItemBitrate ? 'checked' : ''} style="width:18px; height:18px; accent-color:${toggleAccentColor}; cursor:pointer;">
+                                    <div><div style="font-weight:500;">${JE.t('panel_settings_ui_bitrate')}</div><div style="font-size:12px; color:rgba(255,255,255,0.6); margin-top:2px;">${JE.t('panel_settings_ui_bitrate_desc')}</div></div>
+                                </label>
+                            </div>
+                            <div style="margin-bottom: 16px; padding: 12px; background: ${presetBoxBackground}; border-radius: 6px; border-left: 3px solid ${toggleAccentColor};">
+                                <label style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
                                     <input type="checkbox" id="showAudioLanguagesToggle" ${JE.currentSettings.showAudioLanguages ? 'checked' : ''} style="width:18px; height:18px; accent-color:${toggleAccentColor}; cursor:pointer;">
                                     <div><div style="font-weight:500;">${JE.t('panel_settings_ui_audio_languages')}</div><div style="font-size:12px; color:rgba(255,255,255,0.6); margin-top:2px;">${JE.t('panel_settings_ui_audio_languages_desc')}</div></div>
                                 </label>
@@ -408,7 +440,7 @@
                         </div>
                     </section>
                     ${/* Media Tags hub: layout, groups, status badges, rules and locks, colours, server pointers (ui-panel-media-tags.js) */ ''}
-                    ${internal.buildMediaTagsHubHtml ? internal.buildMediaTagsHubHtml(ctx) : ''}
+                    ${ctx.mediaTagsPending ? buildMediaTagsPlaceholderHtml() : internal.buildMediaTagsHubHtml ? internal.buildMediaTagsHubHtml(ctx) : ''}
                     ${/* Hidden Content settings — only rendered when the module is initialized (controlled by HiddenContentEnabled config) */ ''}
                     ${JE.hiddenContent ? `<section class="je-pane" data-pane="hidden-content">
                         <h3 class="je-pane-title">${JE.icon(JE.IconName.EYE)} ${JE.t('hidden_content_settings_title')}</h3>

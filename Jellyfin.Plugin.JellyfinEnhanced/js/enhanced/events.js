@@ -145,8 +145,15 @@
                     if (dialogBackdrop) dialogBackdrop.remove();
                     if (dialogContainer) dialogContainer.remove();
                 } else {
-                    // Subtitle menu is not open, open it
-                    document.querySelector('button.btnSubtitles')?.click();
+                    JE.openTrackMenu('button.btnSubtitles', 'toast_no_subtitles_found');
+                }
+                break;
+            case activeShortcuts.AudioMenu:
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                // An open menu (Escape closes it) is not stacked on.
+                if (!document.querySelector('.actionSheet')) {
+                    JE.openTrackMenu('button.btnAudio', 'toast_no_audio_tracks_found');
                 }
                 break;
             case activeShortcuts.CycleSubtitleTracks:
@@ -241,8 +248,16 @@
                 break;
         }
 
-        if (activeShortcuts.JumpToPercentage !== '' && !e.altKey && !e.ctrlKey && !e.metaKey && key.match(/^[0-9]$/)) {
-            JE.jumpToPercentage(parseInt(key) * 10);
+        // jellyfin-web seeks on the number keys itself; Jellyfin 12 goes by the physical key (e.code),
+        // so a shifted or non-Latin digit row seeks too. Disabling the shortcut keeps the key from it.
+        const isDigit = /^[0-9]$/.test(key);
+        if ((isDigit || /^Digit[0-9]$/.test(e.code)) && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            if (activeShortcuts.JumpToPercentage === '') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            } else if (isDigit) {
+                JE.jumpToPercentage(parseInt(key) * 10);
+            }
         }
     };
 
@@ -258,6 +273,7 @@
             if (JE.isVideoPage()) {
                 JE.addOsdSettingsButton();
                 JE.addSubtitleSyncButton?.();
+                JE.addPlayerButtons?.();
                 JE.initializeAutoSkipObserver?.();
                 JE.applySavedStylesWhenReady();
                 // Attach seek tracker to the video element as soon as it exists; a player
@@ -327,6 +343,13 @@
         JE.helpers.onBodyMutation(
             'action-sheets',
             (mutations) => {
+                // Remove is off by default, and runInjection then does nothing: skip the
+                // scan, which walks every added subtree before paint. Read on each batch, so
+                // turning it on in the panel or switching user applies from the next one.
+                // Only a known off skips: while a user switch has cleared the settings to {}
+                // and the incoming user's are still loading, scan and schedule as before, so
+                // settings that land before the frame still get the row (runInjection decides).
+                if (JE.currentSettings?.removeContinueWatchingEnabled === false) return;
                 if (scheduled || !touchesActionSheet(mutations)) return;
                 scheduled = true;
                 requestAnimationFrame(runInjection);

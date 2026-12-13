@@ -28,6 +28,10 @@
     issuesPage: 1,
     issuesTotalPages: 1,
     issuesError: false,
+    // Set when a list failed to load, so the page shows an error with Try again instead of an empty list.
+    downloadsError: false,
+    requestsError: false,
+    historyError: false,
     issuesFilter: "open",
     history: [],
     historyVisible: true,
@@ -60,9 +64,16 @@
     state.issuesTotalPages = 1;
     state.issuesError = false;
     state.issuesPermissionDenied = false; // sticky 403 gate belongs to the previous user
+    state.downloadsError = false;
+    state.requestsError = false;
+    state.historyError = false;
     state.history = [];
     state.historyPage = 1;
     state.historyTotalPages = 1;
+    // The Downloads filter and search were the previous account's choices.
+    state.downloadsActiveTab = "all";
+    state.downloadsSearchQuery = "";
+    state.downloadsSearchVisible = false;
     issueMediaCache.clear();
   });
 
@@ -77,13 +88,14 @@
       const data = await JE.core.api.plugin("/arr/queue");
       if (JE.session && !JE.session.isCurrent(epoch)) return null;
       state.downloads = data.items || [];
+      state.downloadsError = false;
       // Surface per-instance queue errors so a 401 / timeout / SSRF-reject on one
       // instance doesn't silently produce a "looks empty" downloads page.
       surfaceDownloadsErrors(data.errors);
       return data;
     } catch (error) {
       console.error(`${logPrefix} Failed to fetch downloads:`, error);
-      if (!JE.session || JE.session.isCurrent(epoch)) state.downloads = [];
+      if (!JE.session || JE.session.isCurrent(epoch)) { state.downloads = []; state.downloadsError = true; }
       return null;
     }
   }
@@ -199,11 +211,12 @@
       state.requests = data.requests || [];
       state.requestsTotalPages = data.totalPages || 1;
       state.canApproveRequests = data.canApproveRequests === true;
+      state.requestsError = false;
 
       return data;
     } catch (error) {
       console.error(`${logPrefix} Failed to fetch requests:`, error);
-      if (epochCurrent(epoch)) state.requests = [];
+      if (epochCurrent(epoch)) { state.requests = []; state.requestsError = true; }
       return null;
     }
   }
@@ -371,10 +384,11 @@
       state.history = data.items || [];
       state.historyVisible = data.visible !== false;
       state.historyTotalPages = data.totalPages || 1;
+      state.historyError = false;
       return data;
     } catch (error) {
       console.error(`${logPrefix} Failed to fetch history:`, error);
-      if (epochCurrent(epoch)) state.history = [];
+      if (epochCurrent(epoch)) { state.history = []; state.historyError = true; }
       return null;
     }
   }
@@ -410,6 +424,7 @@
       renderPage();
     } catch (err) {
       console.error(`${logPrefix} Failed to ${action} request ${requestId}:`, err);
+      JE.toast?.(JE.escapeHtml((action === 'approve' ? JE.t?.('requests_approve_failed') : JE.t?.('requests_decline_failed')) || 'Could not update the request'), 4000);
       btn.disabled = false;
       if (icon) icon.textContent = action === 'approve' ? 'check' : 'close';
     }
@@ -430,13 +445,24 @@
       // The dialogs are part of the Seerr group, which this page does not load: this loads it on first use.
       await JE.jellyseerrModal?.ensureLoaded?.();
       const { create, createAdvancedOptionsHTML, populateAdvancedOptions, readAdvancedOptions } = JE.jellyseerrModal;
-      const current = await JE.core.api.plugin(`/arr/requests/${requestId}/options`);
+      const requestItem = (state.requests || []).find(item => String(item.id) === String(requestId));
+      const tvDetailsPromise = requestItem?.type === 'tv'
+        && requestItem.tmdbId
+        && typeof JE.jellyseerrAPI.fetchTvShowDetails === 'function'
+        ? JE.jellyseerrAPI.fetchTvShowDetails(requestItem.tmdbId).catch(() => null)
+        : Promise.resolve(null);
+      const [current, tvDetails] = await Promise.all([
+        JE.core.api.plugin(`/arr/requests/${requestId}/options`),
+        tvDetailsPromise,
+      ]);
       const mediaType = current.type === 'tv' ? 'tv' : 'movie';
-      const showUser = JE.helpers.isAdmin();
+      const isAnime = mediaType === 'tv' && JE.jellyseerrModal.isAnimeMedia?.(tvDetails) === true;
+      await JE.jellyseerrAPI?.checkUserStatus?.().catch(() => null);
+      const showUser = JE.jellyseerrAPI?.canSetRequestUser?.() ?? JE.helpers.isAdmin();
       const modalInstance = create({
         title: JE.t?.('requests_approve_with_options') || 'Approve with options',
         subtitle: btn.getAttribute('data-request-title') || '',
-        bodyHtml: createAdvancedOptionsHTML('req', { showUser }),
+        bodyHtml: createAdvancedOptionsHTML('req', { showUser, isAnime }),
         buttonText: JE.t?.('requests_approve') || 'Approve',
         onSave: async (modalEl, saveBtn, closeFn) => {
           const settings = readAdvancedOptions(modalEl, 'req');
@@ -464,13 +490,17 @@
       });
       modalInstance.show();
       const advanced = await JE.jellyseerrAPI.fetchAdvancedRequestData(mediaType);
+      // /options normalizes missing Seerr tags to [], so treat an empty tag list as an explicit
+      // override only when the pending request already carries advanced options.
+      const hasExplicitTags = Array.isArray(current.tags)
+        && (current.tags.length > 0 || current.serverId != null || current.profileId != null || Boolean(current.rootFolder));
       populateAdvancedOptions(modalInstance.modalElement, advanced, 'req', !!current.is4k, {
         serverId: current.serverId ?? undefined,
         profileId: current.profileId ?? undefined,
         rootFolder: current.rootFolder || undefined,
-        tags: current.tags,
+        tags: hasExplicitTags ? current.tags : undefined,
         userId: current.userId ?? undefined,
-      });
+      }, { isAnime });
     } catch (err) {
       console.error(`${logPrefix} Could not open approve options for request ${requestId}:`, err);
       JE.toast?.(JE.escapeHtml(JE.t?.('jellyseerr_err_load_server_options') || 'Could not load the request options'), 4000);

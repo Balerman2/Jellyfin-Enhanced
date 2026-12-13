@@ -12,7 +12,7 @@ Get Jellyfin Enhanced running, choose a few settings, and try it in your browser
 
     JE normally adds its scripts while the server serves the web page. Normal script loading and custom branding don't require File Transformation or a writable web directory.
 
-    Plugin Pages adds page navigation through its own integration; Custom Tabs embeds JE pages on Home. Install their prerequisites if you choose either integration. JE's native Home tabs need no companion plugin. Intro Skipper and In-Player Episode Preview support additional playback tools. See [compatibility](compatibility.md#companion-plugins).
+    Plugin Pages adds page navigation through its own integration; Custom Tabs embeds JE pages on Home. Install their prerequisites if you choose either integration. JE's native Home tabs need no companion plugin. Intro Skipper or TheIntroDB, and In-Player Episode Preview, support additional playback tools. See [compatibility](compatibility.md#companion-plugins).
 
 ## 2. Set up the server
 
@@ -23,7 +23,7 @@ Choose the starting preferences for accounts that haven't loaded JE yet. You can
 3. In [**Display**](../open-in-jellyfin.md?tab=display) and [**Playback**](../open-in-jellyfin.md?tab=playback), choose starting preferences.
 4. In [**Pages**](../open-in-jellyfin.md?tab=pages), enable the pages you want and choose how users reach them. [JE pages & tabs](pages-and-tabs.md) explains the options.
 5. If you use Seerr, Sonarr, Radarr, Bazarr, Shoko, or TMDB-based features, connect them now; see **Connect optional services** below.
-6. Click **Save Settings**, then refresh affected web clients.
+6. Refresh affected web clients. Changes save as you make them.
 
 Users can change any setting that only supplies a personal starting value.
 
@@ -51,7 +51,7 @@ Main media-tag preferences start off, including quality, genre, language, rating
     - **Sonarr, Radarr, Bazarr, or Shoko:** Configure them in [**\*arr**](../open-in-jellyfin.md?tab=arr). Use addresses reachable from the Jellyfin server. Configure public browser links separately with URL mappings when needed.
     - **TMDB:** Add **TMDB API Key** in **Seerr** or **Elsewhere & Reviews** if your chosen features need it. Both fields edit the same key. Basic poster tags don't require it.
 
-    Click **Save Settings** and refresh affected clients after configuring services. Test each optional service separately. Opening the personal panel confirms that JE's client interface loaded; it doesn't confirm that every integration is ready.
+    After configuring services, click **Apply** to save their addresses and keys, then refresh affected clients. Test each optional service separately. Opening the personal panel confirms that JE's client interface loaded; it doesn't confirm that every integration is ready.
 
 ## 3. Open your personal panel
 

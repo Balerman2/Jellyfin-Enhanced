@@ -34,8 +34,8 @@ for (const type of ['movie', 'tv']) test(`${type} request sends explicit setting
 });
 
 test('selected seasons and manual TVDB match survive override-rule evaluation', async t => {
-  const h = setup(t, { get: async () => [{ sonarrServiceId: 9, language: 'ja', profileId: 3, rootFolder: '/anime' }] });
-  await h.api.requestTvSeasons('42', [0, 2], {}, { originalLanguage: 'ja' }, false, 777);
+  const h = setup(t, { get: async path => (String(path).includes('overrideRule') ? [{ sonarrServiceId: 9, language: 'ja', profileId: 3, rootFolder: '/anime' }] : [{ id: 9, isDefault: true, is4k: false }]) });
+  await h.api.requestTvSeasons('42', [0, 2], {}, { originalLanguage: 'ja', keywords: [] }, false, 777);
   assert.deepEqual(h.calls[0][1].body, { mediaType: 'tv', mediaId: 42, seasons: [0, 2], serverId: 9, profileId: 3, rootFolder: '/anime', tvdbId: 777 });
 });
 
@@ -222,7 +222,7 @@ for (const split of [false, true]) test(`advanced-permission UI opens options wi
   assert.equal(opened[0][3], false);
 });
 
-for (const split of [false, true]) for (const code of ['no_request_permission', 'request_4k_forbidden']) test(`typed permission denial ${code} is shown without success state (split=${split})`, async t => {
+for (const split of [false, true]) for (const code of ['no_request_permission']) test(`typed permission denial ${code} is shown without success state (split=${split})`, async t => {
   const h = uiSetup(t, { config: { JellyseerrEnable4KRequests: split }, post: async () => { throw { status: 403, responseJSON: { code } }; } });
   h.configure(); const button = mainButton(h, split); button.click(); await flush();
   assert.ok(button.textContent.includes(`jellyseerr_err_${code}`)); assert.equal(h.events.length, 0); assert.equal(h.item.mediaInfo, undefined);
@@ -295,6 +295,34 @@ async function seasonModal(t, { tvDetails, partial = true, specials = true, post
 }
 const seasonCheckbox = (h, number) => h.el.querySelector(`.jellyseerr-season-checkbox[data-season-number="${number}"]`);
 const tvSeasons = [{ seasonNumber: 0, name: 'Specials', episodeCount: 2, airDate: '2020-01-01' }, { seasonNumber: 1, name: '<img src=x onerror=evil()>', episodeCount: 3, airDate: '2020-01-01' }, { seasonNumber: 2, episodeCount: 3, airDate: '2021-01-01' }];
+
+test('a season list redraw keeps the checkbox, so a TV remote keeps its place', async t => {
+  let seasons = [{ seasonNumber: 1, name: 'First', episodeCount: 3 }];
+  const h = await seasonModal(t, { api: { fetchTvShowDetails: async () => ({ seasons, externalIds: { tvdbId: 1 } }) } });
+  const checkbox = seasonCheckbox(h, 1);
+  checkbox.focus();
+  checkbox.checked = true;
+  seasons = [{ seasonNumber: 1, name: 'Renamed', episodeCount: 3 }];
+  await h.poll();
+  assert.equal(seasonCheckbox(h, 1), checkbox);
+  assert.equal(h.document.activeElement, checkbox);
+  assert.equal(checkbox.checked, true);
+  assert.deepEqual([...h.el.querySelectorAll('.jellyseerr-season-name')].map(e => e.textContent), ['Renamed']);
+});
+
+test("a TV remote's OK ticks and unticks a season, and Select All", async t => {
+  const h = await seasonModal(t, { api: { fetchTvShowDetails: async () => ({ seasons: tvSeasons, externalIds: { tvdbId: 1 } }) } });
+  const ok = (box, init) => box.dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
+  const box = seasonCheckbox(h, 1);
+  assert.equal(ok(box), false);
+  assert.equal(box.checked, true);
+  ok(box, { repeat: true });
+  assert.equal(box.checked, true);
+  ok(box);
+  assert.equal(box.checked, false);
+  ok(h.el.querySelector('#jellyseerr-select-all-seasons'));
+  assert.deepEqual([box.checked, seasonCheckbox(h, 2).checked], [true, true]);
+});
 
 test('season modal refreshes from the server, so a cached answer cannot undo a protected one', async t => {
   // Cached on this device before the guard went on elsewhere: only the server knows.
@@ -503,4 +531,11 @@ test('addToWatchlist rejects an invalid id or media type without calling Seerr',
   const h = setup(t, { config: on });
   for (const [id, type] of [['abc', 'movie'], [0, 'movie'], [5, 'person'], [5, undefined]]) assert.equal(await h.api.addToWatchlist(id, type), false);
   assert.deepEqual(watchlistCalls(h), []);
+});
+
+for (const split of [false, true]) test(`a card button shows Seerr's own reason for a refused request, never a raw key (split=${split})`, async t => {
+  const h = uiSetup(t, { config: { JellyseerrEnable4KRequests: split }, post: async () => { throw { status: 403, responseJSON: { code: 'Forbidden', message: 'You do not have permission to make 4K movie requests.' } }; } });
+  h.configure(); const button = mainButton(h, split); button.click(); await flush();
+  assert.ok(button.textContent.includes('You do not have permission to make 4K movie requests.'));
+  assert.ok(!button.textContent.includes('jellyseerr_err_Forbidden'));
 });

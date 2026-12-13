@@ -68,6 +68,8 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             AutoSkipCommercial = false;
             LongPress2xEnabled = false;
             SubtitleSyncButtonEnabled = false;
+            PipButtonEnabled = false;
+            JumpBackButtonEnabled = false;
             RandomButtonEnabled = true;
             RandomIncludeMovies = true;
             RandomIncludeShows = true;
@@ -77,6 +79,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             WatchProgressDefaultMode = "percentage";
             WatchProgressTimeFormat = "hours";
             ShowFileSizes = false;
+            ShowItemBitrate = false;
             RemoveContinueWatchingEnabled = false;
             ShowAudioLanguages = true;
             ShowReviews = false;
@@ -100,6 +103,8 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             MdblistRatingsOverwriteExisting = false;
             MdblistFetchReserve = 400;
             MdblistRatingsSources = "";
+            MdblistRatingsSourceScales = "";
+            MdblistRatingsScaleOnPosters = false;
             MdblistRatingsShowPercentSymbol = false;
             ShowReleaseDates = false;
             ShowUserRatingOnPosters = false;
@@ -114,11 +119,13 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             ShowEditionTag = true;
             ShowRuntimeTag = false;
             ShowVersionsTag = false;
+            ShowBitrateTag = false;
             ShowAspectRatioTag = false;
             ShowFrameRateTag = false;
             EditionTagOrder = 7;
             RuntimeTagOrder = 8;
             VersionsTagOrder = 11;
+            BitrateTagOrder = 12;
             AspectRatioTagOrder = 9;
             FrameRateTagOrder = 10;
             ShowLowQualitySourceTag = false;
@@ -237,6 +244,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
                 new Shortcut { Name = "CycleAspectRatio", Key = "A", Label = "Cycle Aspect Ratio", Category = "Player" },
                 new Shortcut { Name = "ShowPlaybackInfo", Key = "I", Label = "Show Playback Info", Category = "Player" },
                 new Shortcut { Name = "SubtitleMenu", Key = "S", Label = "Subtitle Menu", Category = "Player" },
+                new Shortcut { Name = "AudioMenu", Key = "", Label = "Audio Menu", Category = "Player" },
                 new Shortcut { Name = "CycleSubtitleTracks", Key = "C", Label = "Cycle Subtitle Tracks", Category = "Player" },
                 new Shortcut { Name = "CycleAudioTracks", Key = "V", Label = "Cycle Audio Tracks", Category = "Player" },
                 new Shortcut { Name = "IncreasePlaybackSpeed", Key = "+", Label = "Increase Playback Speed", Category = "Player" },
@@ -308,6 +316,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             SonarrUrlMappings = "";
             RadarrUrlMappings = "";
             BazarrUrlMappings = "";
+
+            // Arr Search Settings
+            ArrSearchEnabled = false;
+            ArrSearchManageEnabled = false;
 
             // Multi-Instance Sonarr/Radarr Support
             SonarrInstances = "[]";
@@ -515,6 +527,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
             SpoilerBlurStrictRefresh = false;
             SpoilerKeepMoviePosters = true;
             SpoilerKeepSeasonPosters = false;
+            SpoilerKeepEpisodeThumbnails = false;
             SpoilerBlurTrickplay = true;
             SpoilerOverviewPlaceholder = "Spoiler Guard activated";
 
@@ -631,6 +644,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
 
         /// <summary>Default for the player's Subtitle Sync button (lists the subtitle lines to sync to, search or jump to).</summary>
         public bool SubtitleSyncButtonEnabled { get; set; }
+
+        /// <summary>Defaults for the player's Picture-in-Picture and Jump to Last Position buttons.</summary>
+        public bool PipButtonEnabled { get; set; }
+        public bool JumpBackButtonEnabled { get; set; }
         public bool RandomButtonEnabled { get; set; }
         public bool RandomIncludeMovies { get; set; }
         public bool RandomIncludeShows { get; set; }
@@ -640,6 +657,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
         public string WatchProgressDefaultMode { get; set; }
         public string WatchProgressTimeFormat { get; set; }
         public bool ShowFileSizes { get; set; }
+        public bool ShowItemBitrate { get; set; }
         public bool RemoveContinueWatchingEnabled { get; set; }
         public bool ShowAudioLanguages { get; set; }
         public bool ShowReviews { get; set; }
@@ -713,9 +731,15 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
         /// row, and in what order. Empty (default) shows every source MDBList has
         /// data for, in the built-in priority order.</summary>
         public string MdblistRatingsSources { get; set; } = string.Empty;
+        /// <summary>Per-source overrides of <see cref="MdblistRatingsScale"/>: comma-separated "source:scale"
+        /// pairs, scale "100", "10" or "5" (for example "imdb:10,trakt:5"). Unlisted sources follow it.</summary>
+        public string MdblistRatingsSourceScales { get; set; } = string.Empty;
+        /// <summary>When true, poster rating tags write MDBList sources with the scale and % settings of the
+        /// item-details row. Off (default) keeps each poster source's own format.</summary>
+        public bool MdblistRatingsScaleOnPosters { get; set; }
         /// <summary>Appends "%" after each rating badge's number on the item-details row.</summary>
         public bool MdblistRatingsShowPercentSymbol { get; set; }
-        /// <summary>Scale of the numbers on the item-details ratings row: "100" (MDBList's own score, default), "10" or "5". Unknown values read as "100".</summary>
+        /// <summary>Scale of the numbers on the item-details ratings row: "100" (MDBList's own score, default), "10", "5" or "source" (each site's own scale). Unknown values read as "100".</summary>
         public string MdblistRatingsScale { get; set; } = "100";
         public bool ShowReleaseDates { get; set; }
         public bool ShowUserRatingOnPosters { get; set; } = false;
@@ -738,12 +762,14 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
 
         /// <summary>Quality category: how many versions (media sources) a movie or episode has, from two up ("2 versions").</summary>
         public bool ShowVersionsTag { get; set; } = false;
+        public bool ShowBitrateTag { get; set; } = false;
         public bool ShowAspectRatioTag { get; set; } = false;
         public bool ShowFrameRateTag { get; set; } = false;
         public int EditionTagOrder { get; set; } = 7;
         public int RuntimeTagOrder { get; set; } = 8;
 
         public int VersionsTagOrder { get; set; } = 11;
+        public int BitrateTagOrder { get; set; } = 12;
         public int AspectRatioTagOrder { get; set; } = 9;
         public int FrameRateTagOrder { get; set; } = 10;
         public bool ShowLowQualitySourceTag { get; set; } = false;
@@ -1159,6 +1185,22 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
         public string RadarrUrlMappings { get; set; }
         public string BazarrUrlMappings { get; set; }
 
+        // Arr Search Settings
+        public bool ArrSearchEnabled { get; set; }
+        public bool ArrSearchManageEnabled { get; set; }
+
+        /// <summary>Shows download progress on Jellyfin artwork when Search &amp; Manage is enabled.</summary>
+        public bool ArrStatusArtworkProgressEnabled { get; set; } = true;
+
+        /// <summary>Picks up imported files and refreshes open details when Search &amp; Manage is enabled.</summary>
+        public bool ArrArrivalEnabled { get; set; } = true;
+
+        /// <summary>Seconds a file's stamp must remain stable before pickup (0–60).</summary>
+        public int ArrBridgeStableSeconds { get; set; } = 3;
+
+        /// <summary>Maximum minutes to wait for the imported item's metadata (1–120).</summary>
+        public int ArrBridgeMetadataWaitMinutes { get; set; } = 10;
+
         // Multi-Instance Sonarr/Radarr Support (JSON arrays of ArrInstance)
         public string SonarrInstances { get; set; } = "[]";
         public string RadarrInstances { get; set; } = "[]";
@@ -1513,6 +1555,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Configuration
         // images and season text/ratings still follow protection. Off by default
         // because later-season art can itself give plot away.
         public bool SpoilerKeepSeasonPosters { get; set; } = false;
+        // True: the Primary/Thumb images of unwatched episodes pass unblurred;
+        // their text, chapter images and seek previews still follow their own
+        // settings. Off by default because a thumbnail is a frame of the episode.
+        public bool SpoilerKeepEpisodeThumbnails { get; set; } = false;
         // True (default): trickplay seek-preview tile sheets of a listed, unwatched
         // episode/movie are protected (sheets that end before the saved resume
         // point still pass through). Off = seek previews always pass through

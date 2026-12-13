@@ -20,7 +20,7 @@ Help make Jellyfin Enhanced accessible to more users by contributing translation
 
 - https://hosted.weblate.org/projects/jellyfinenhanced/
 
-See the [Contributing Translations](https://n00bcodr.github.io/Jellyfin-Enhanced/faq-support/contributing-translations/) section for details.
+See the [Contributing Translations](https://n00bcodr.github.io/Jellyfin-Enhanced/latest/faq-support/contributing-translations/) section for details.
 
 
 ## 🚀 Getting Started
@@ -28,7 +28,7 @@ See the [Contributing Translations](https://n00bcodr.github.io/Jellyfin-Enhanced
 
 ### Project Structure
 
-Before contributing, familiarize yourself with the project structure. See the [Project Structure](https://n00bcodr.github.io/Jellyfin-Enhanced/advanced/project-structure/) documentation page for a detailed breakdown of the codebase and what each file does.
+Before contributing, familiarize yourself with the project structure. See the [Project Structure](https://n00bcodr.github.io/Jellyfin-Enhanced/latest/advanced/project-structure/) documentation page for a detailed breakdown of the codebase and what each file does.
 
 Key directories:
 - `Jellyfin.Plugin.JellyfinEnhanced/js/core/` - Shared layer (API client, navigation, lifecycle, DOM observers, UI primitives, tag renderer base)
@@ -45,11 +45,11 @@ Adding a client module:
 
 1. Create the file in the directory for its feature, **following the naming already used in that directory**. The recently split page-style directories use concern suffixes (`-styles`, `-data`, `-render`, `-actions`, `-init`, `-custom-tab`); others use bare names or a different prefix.
 2. Register it in the `js/component-scripts.json` manifest, **after** every module whose exports it reads at load time — scripts execute in manifest order. Entries starting with `//` are ordering notes and are skipped.
-3. Choose its group in `js/component-groups.json`. A page loads only the groups it needs: `core` (every module no group lists) on every page, the others when their feature, page or call needs them. The server serves the groups as `/JellyfinEnhanced/bundle.js?g=…` and `plugin.js` decides which to load (individual files in dev mode and as a fallback). See [Component groups](https://n00bcodr.github.io/Jellyfin-Enhanced/advanced/project-structure/#component-groups).
+3. Choose its group in `js/component-groups.json`. A page loads only the groups it needs: `core` (every module no group lists) on every page, the others when their feature, page or call needs them. The server serves the groups as `/JellyfinEnhanced/bundle.js?g=…` and `plugin.js` decides which to load (individual files in dev mode and as a fallback). See [Component groups](https://n00bcodr.github.io/Jellyfin-Enhanced/latest/advanced/project-structure/#component-groups).
    - **An existing group** is the usual answer: add the path to the `modules` of the feature's group, in manifest order.
    - **`core`** (list it nowhere) only if every page needs it, or if code in `core` or in several groups calls it synchronously, as the settings resolution and the subtitle presets do. A module left out of every group by mistake loads on every page and makes every page slower.
    - **A new group** for a new page or a feature that only some pages or settings use. Give it an `id` (up to 40 lower-case letters, digits and hyphens, starting with a letter), a `note` saying what it holds and when it loads, and its `modules`. Add `after` with the earlier groups whose exports it reads while loading, or which must have run before it can work; loading it then loads those first. Place it after them in the file.
-   - A new group needs an entry in `FEATURE_GROUPS` in `plugin.js` saying when it loads (`needed`), plus `with` for groups to load alongside it when that depends on configuration, and `exports` for functions other code calls to open it (the loader loads the group on the first call). A new JE page also needs a `FEATURE_PAGES` entry.
+   - A new group needs an entry in `FEATURE_GROUPS` in `plugin.js` saying when it loads (`needed`), plus `with` for groups to load alongside it when that depends on configuration, `exports` for functions other code calls to open it (the loader loads the group on the first call), and `exportGroups` when such a function's own modules are in a later group that the first call should load in the same request. A need only a module can see (an item's type, the first tag drawn) is met by that module calling `JE.loader.ensure`; code nothing waits for yet can be loaded ahead of its first use with `{ prefetch: true }`. A new JE page also needs a `FEATURE_PAGES` entry. A page with its own address and sidebar link loads only when it is opened while it is delivered standalone: give it an entry group (`<page>-entry`, before the page's group, which is `after` it) holding its CSS module and a `*-entry.js` stand-in that adds the page's sidebar link and intercepts its address exactly as the page's start-up does, and opens the page through `JE.loader.openPage`; set the page's `entry` in `FEATURE_PAGES`. `tests/frontend/pages/pages-standalone-entries.test.mjs` compares each stand-in with its page.
    - A new start-up function (a `JE.initializeX()` that `plugin.js` calls once the modules have run) goes in `FEATURE_INITIALIZERS` with its group and condition, at the place in the list where it has to run.
    - Anything that must act before content paints, as Spoiler Guard and Hidden Content do, must load at boot whenever it is enabled, never only on a page.
    - `tests/frontend/bootstrap/bootstrap-groups.test.mjs` fails when the groups file is malformed or out of manifest order, when a group has no `FEATURE_GROUPS` entry, when a start-up function or export is listed under a group that does not define it, and when a group reads an export at load time that it would not find without a missing `after`.
@@ -168,14 +168,14 @@ Adding a client module:
 
 ## ✅ CI Checks
 
-Pull requests run automated backend regressions for both Jellyfin targets, JavaScript behavioral tests with coverage, and browser tests, alongside the static checks below. See [Regression testing](tests/README.md) for setup, commands, reports, and current coverage gaps.
+Pull requests run automated backend regressions for both Jellyfin targets, JavaScript behavioral tests with coverage, browser tests, real Jellyfin server checks, poster tag checks and fault-injection checks, alongside the static checks below. A pull request that only changes translated locale files (not `en.json`) skips those; they run after the merge to `main`. See [Regression testing](tests/README.md) for setup, commands, reports, and current coverage gaps.
 
 | Check | What it does | Reproduce locally |
 |---|---|---|
 | **CodeQL Advanced** | Static analysis for both the C# backend and the JS frontend, looking for common security/correctness bug patterns | Not practical to run locally; check the PR's "Files changed" annotations if it flags something |
 | **Dependency Review** | Flags newly-introduced dependencies with known vulnerabilities or incompatible licenses | Only relevant if your PR changes `.csproj` package references |
 | **Security Scan** | Scans the diff for accidentally-committed secrets (API keys, tokens, credentials) with TruffleHog | `git diff` your changes yourself before pushing if you're unsure |
-| **Translation Checks** | For any locale file you touched under `js/locales/`, verifies it has valid JSON and the same key set as `en.json` (no missing/extra keys) | Diff your changed locale file's keys against `js/locales/en.json` by hand, or just keep the two in sync as you edit |
+| **Translation Checks** | Fails a pull request that edits, renames or deletes a locale file other than `en.json`, unless Weblate opened it. Also verifies that changed non-English locale files have valid JSON and the same key set as `en.json` | Add new strings to `js/locales/en.json` only; change translations on [Weblate](https://hosted.weblate.org/projects/jellyfinenhanced/) |
 | **NuGet lock files** | The backend regression jobs restore in locked mode from per-target lock files (`packages.jf12.lock.json`, `packages.jf10.lock.json`) beside the plugin and test projects, so a changed package reference fails with NU1004 until they are regenerated. Dependabot can't update these files, so its NuGet PRs fail a dedicated check with this fix | For each `JellyfinTarget` (`jf12`, `jf10`), run `dotnet restore Jellyfin.Plugin.JellyfinEnhanced/JellyfinEnhanced.csproj -p:JellyfinTarget=<target> --force-evaluate` and the same for `tests/backend/JE.Tests.csproj`, then commit the four lock files |
 | **Production inventory** | Part of the regression workflow: fails when `tests/docs/production-inventory.json` no longer matches the plugin. Ordinary edits and translation updates don't change it. It does change when you add, remove or rename a production file, locale, HTTP route (or its method), configuration property, scheduled task (any class implementing `IScheduledTask`) or storage literal; when a route's following attributes such as `[Authorize]` change; when a configuration property's type, default value or constructor assignment changes; or when a build target's `TargetFramework` or `JellyfinVersion` changes. On a pull request it only warns when the base branch is already stale and the PR adds no drift of its own; after a push to `main` the workflow commits the regenerated file itself | Run `python3 tests/inventory/generate.py` and commit the regenerated file (`--check` only verifies it) |
 

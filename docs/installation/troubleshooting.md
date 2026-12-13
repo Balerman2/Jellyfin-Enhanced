@@ -97,7 +97,7 @@ Run **Jellyfin Enhanced Startup** manually after fixing an error that stopped JE
 
 ??? info "How it works"
 
-    **Jellyfin Enhanced Startup** runs when Jellyfin starts. It starts JE's background services and runs **Refresh Tag Cache** if the server tag cache is enabled and empty. JE normally adds its script when Jellyfin serves the web page.
+    **Jellyfin Enhanced Startup** runs when Jellyfin starts. It starts JE's background services and runs **Refresh Tag Cache** if the server tag cache is enabled and empty, unless the cache is idle because nothing reads it (then nothing is loaded or built until something does). JE normally adds its script when Jellyfin serves the web page.
 
     If you deliberately chose the older method that writes to `index.html`, running the task also retries that operation.
 
@@ -209,11 +209,11 @@ Use the action that matches the stale or missing content. Clearing all browser s
 | Stale server tag data | **Refresh Tag Cache** updates changed entries and rebuilds the cache when needed. [**Media Tags** → **Server**](../open-in-jellyfin.md?jeSection=media-tags&tab=server) → **Rebuild Server Tag Cache** starts a full rebuild. |
 | Missing locally mirrored icons or other CDN assets | Check asset requests and server logs; run **Refresh CDN Assets** after repairing upstream connectivity. See the details below for the request path. |
 
-The admin **Display** controls for tag caching are:
+The admin controls for tag caching, under [**Media Tags → Tag cache & native posters**](../open-in-jellyfin.md?jeSection=media-tags&tab=server), are:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Server-Side Tag Cache** | On | Enables the server cache and its background maintenance. |
+| **Server-Side Tag Cache** | On | Enables the server cache and its background maintenance. While no poster tag type, Native Poster Tags or the audio language sync is on for anyone, the cache stays idle (not loaded or maintained) until something reads it. |
 | **Exclude libraries from the tag cache** | Off; no libraries selected | Excludes the selected libraries when the switch is on. Both the switch and a selection are needed. |
 | **Persist Tag Fallback Cache in Browser Storage** | Off | Saves tag data in your browser when the server cache is off. |
 
@@ -225,7 +225,7 @@ See [Media tags](../enhanced/tags.md) if tags are missing or show incorrect info
 
     Turning off **Server-Side Tag Cache** checks **Persist Tag Fallback Cache in Browser Storage** automatically. Saving enables it whenever the server cache is off.
 
-    **Refresh Tag Cache** runs daily at 03:00 by default. Starting background services, updating the server cache, rebuilding it completely, and clearing browser caches are separate actions. Choose the one that matches your problem.
+    **Refresh Tag Cache** runs daily at 03:00 by default. While the cache is idle it only checks whether something now reads it. Starting background services, updating the server cache, rebuilding it completely, and clearing browser caches are separate actions. Choose the one that matches your problem.
 
     For missing CDN assets, check `/JellyfinEnhanced/cdn/{source}/{path}` and server logs.
 

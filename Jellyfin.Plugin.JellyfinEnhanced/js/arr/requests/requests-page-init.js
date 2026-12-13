@@ -20,10 +20,10 @@
   // Feature-scoped resource registry (poll interval, unsubscribe fns).
   const lifecycle = JE.core.lifecycle.register('arr-requests-page');
 
-  const sidebar = document.querySelector('.mainDrawer-scrollContainer');
-  const pluginPagesExists = !!sidebar?.querySelector(
-    'a[is="emby-linkbutton"][data-itemid="Jellyfin.Plugin.JellyfinEnhanced.DownloadsPage"]',
-  );
+  // Resolved once by requests-page-entry.js as it loaded (at boot while the page
+  // is delivered standalone, with the page otherwise), as this module did.
+  const sidebar = P.sidebar;
+  const pluginPagesExists = P.pluginPagesExists;
 
   const logPrefix = '🪼 Jellyfin Enhanced: Requests Page:';
 
@@ -153,9 +153,9 @@
       return;
     }
 
-    const intervalSeconds = config.DownloadsPollIntervalSeconds !== undefined
-      ? config.DownloadsPollIntervalSeconds
-      : 30;
+    // Same 5..300 s range the server applies (ArrProgressConfiguration.PollSeconds).
+    const configured = config.DownloadsPollIntervalSeconds == null ? NaN : Number(config.DownloadsPollIntervalSeconds);
+    const intervalSeconds = Number.isFinite(configured) ? Math.min(300, Math.max(5, configured)) : 30;
 
 
     // Check visibility across all view modes: normal page, plugin pages, or custom tabs

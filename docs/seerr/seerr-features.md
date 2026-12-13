@@ -134,7 +134,9 @@ Admin settings under [**Seerr** → **Search & Requests**](../open-in-jellyfin.m
 
     Linked Jellyfin/Seerr administrators and users with `REQUEST_ADVANCED` or `MANAGE_REQUESTS` can use advanced options. Other users' advanced fields are hidden and stripped if sent.
 
-    Servers are sorted alphabetically. JE selects the matching normal/4K default and any supplied profile/folder defaults. Folder labels can include free space. Explicit selections bypass JE's client-side override-rule evaluation.
+    Servers are sorted alphabetically, and a 4K request lists only 4K servers (a normal request only normal ones), because Seerr ignores a server of the other kind and falls back to its default. JE selects the matching normal/4K default and any supplied profile/folder defaults. Folder labels can include free space. Override rules follow Seerr's own formats (comma-separated genre, keyword and tag ids, pipe-separated languages) and the most specific matching rule wins; only rules of the default normal server count, and when JE cannot judge a title (for example a series whose keywords are unknown) it sends nothing and Seerr decides, as it does for 4K requests. Values you pick in the dialog win.
+
+    **Request as** is offered only to Jellyfin administrators whose linked Seerr account may request on behalf of others (`MANAGE_USERS` and `MANAGE_REQUESTS`, or Seerr admin). Choosing the account the request already belongs to (yourself in the request dialogs) sends no user at all.
 
 #### Request quotas
 
@@ -364,7 +366,7 @@ These are separate from **Exclude search items already in library**. Availabilit
 
 ??? info "How it works"
 
-    Sort scope varies: Recommendations categories sort fetched pages locally, rather than the entire upstream catalog. Person credits are deduplicated and shown in chunks of 40.
+    Sort scope varies: Recommendations categories sort the entire upstream catalog, and a studio or network page merges its movies and series into that one order. Trending, and the upcoming categories while no filter is set, only sort each fetched page. Person credits are deduplicated and shown in chunks of 40.
 
     Discovery is added to these Jellyfin routes:
 
@@ -453,7 +455,7 @@ JE applies your Jellyfin parental policy to protected Seerr browsing and request
 
 ### Issue Reporting
 
-Report video, audio, subtitle, or other media problems to Seerr without leaving an eligible Jellyfin detail page. The modal also shows existing reports and comments grouped by type.
+Report video, audio, subtitle, or other media problems to Seerr without leaving an eligible Jellyfin detail page. The modal also shows existing reports and comments grouped by type, and you can comment on them. Administrators can also close and reopen them.
 
 #### How to Report
 
@@ -462,7 +464,7 @@ Report video, audio, subtitle, or other media problems to Seerr without leaving 
 1. Open a movie, series, regular season, or episode detail page and press the report icon (**Report issue**).
 2. Select **Issue Type**. Optionally enter **Description (Optional)**.
 3. For TV, use **Season**/**Episode** as appropriate. Selectors use local library entries; season/episode pages attempt to preselect and lock the corresponding fields.
-4. Press **Submit Report**.
+4. Press **Submit Issue**.
 
 <figure class="je-video">
   <video autoplay loop muted playsinline controls preload="metadata" aria-label="Opening and filling a Seerr issue report without submitting it">
@@ -471,11 +473,19 @@ Report video, audio, subtitle, or other media problems to Seerr without leaving 
   <figcaption>The demonstration fills an episode report and cancels before submission.</figcaption>
 </figure>
 
+#### How to Comment, Close or Reopen
+
+1. Open the report modal and find the report under the existing issues.
+2. Type in **Add a comment…** under it and press **Comment**.
+3. Administrators also get **Close Issue**, which reads **Close with Comment** once you have typed something. A resolved issue offers **Reopen Issue** or **Reopen with Comment**.
+
+The comment box shows only where Seerr accepts a comment: on your own report if you can create issues, or on any report if you can manage issues. Closing and reopening are further limited to Jellyfin administrators.
+
 Admin settings under [**Seerr** → **Discovery & UI Extras**](../open-in-jellyfin.md?tab=seerr&card=discovery-ui-extras); every option and default is in the [full reference](seerr-settings.md#show-report-issue-button).
 
 !!! note "Reporting requirements"
 
-    You need a linked account and permission to create issues. Viewing reports needs viewing permission. Manage issue status and conversations in Seerr.
+    You need a linked account and permission to create issues. Viewing reports needs viewing permission, and commenting needs both. Only administrators close or reopen issues.
 
 #### Issue Types
 
@@ -487,7 +497,7 @@ Choose **Video**, **Audio**, **Subtitles**, or **Other** in **Issue Type**.
 
     Missing linkage can fail submission while the button remains visible. If Seerr is inactive at initialization, the reporter is not added; if availability fails later, an eligible identified item can show a disabled reporting button. Missing identification can also make reporting unavailable.
 
-    Existing-report and indicator fetches each inspect at most 50 global issue entries, filtered locally by title, so older matching reports can be absent. The modal has no resolve, reopen, delete, or comment-posting controls.
+    Existing-report and indicator fetches each inspect at most 50 global issue entries, filtered locally by title, so older matching reports can be absent. The modal has no delete control. The open issue count on the report button updates when the page is next loaded.
 
 ## Requests Page
 
@@ -503,7 +513,7 @@ Enable the shared page to browse requests in Jellyfin.
 
 1. Open **Dashboard** → **Plugins** → **Jellyfin Enhanced** → [**Pages**](../open-in-jellyfin.md?tab=pages) → [**Requests Page**](../open-in-jellyfin.md?tab=pages&card=requests-page).
 2. Turn on **Enable Requests Page**.
-3. Press **Save Settings**.
+3. The change saves on its own.
 
 Every option and default: [Seerr settings → Requests Page Management](seerr-settings.md#enable-requests-page).
 
@@ -561,7 +571,7 @@ Browse your requests by status and remove requests you no longer want. If you ha
 
     **Remove request** shows on your own requests in any status (pending, approved or completed), and on every request for Jellyfin administrators and Seerr `ADMIN`/`MANAGE_REQUESTS` users. JE checks who made the request and deletes it with the Seerr API key, so a requester can also remove an approved request, which Seerr alone only allows managers to do. Only the request record is deleted; files, Radarr/Sonarr entries and Seerr's availability stay as they are. To remove requests automatically once watched, see [Auto Request Removal](#auto-request-removal).
 
-    **Coming Soon** uses future movie release or TV air dates and displays countdowns. **Processing** excludes Coming Soon and orphaned requests; the client additionally excludes **Partially Available** entries. Processing/Coming Soon read at most 500 upstream requests before local pagination.
+    **Coming Soon** uses future movie release or TV air dates and displays countdowns. With a Sonarr instance connected, a show's next episode uses Sonarr's air time, shown on your own calendar day. Otherwise, and for shows Sonarr has nothing monitored still to air for, it uses TMDB's air date. **Processing** excludes Coming Soon and orphaned requests; the client additionally excludes **Partially Available** entries. Processing/Coming Soon read at most 500 upstream requests before local pagination.
 
     **Orphaned** means an eligible approved/processing request is older than ten minutes from creation and every relevant configured, enabled *arr instance successfully reports no matching title. Missing instances or failed checks do not establish orphaning. Orphaned cards remain in **All** and are excluded from **Processing**/**Coming Soon**.
 
@@ -583,7 +593,7 @@ Admin setting under [**Pages** → **Requests Page**](../open-in-jellyfin.md?tab
 
 ??? note "Details"
 
-    Ordinary linked users need `VIEW_ISSUES` or `MANAGE_ISSUES`; linked Jellyfin/Seerr administrators bypass the local viewing check. Users without viewing permission cannot load issue data; the section shows **Could not load issues**, with a **No permission to view issues** toast for an HTTP 403 response. The modal lets you read existing reports/comments or submit another report when authorized. Manage issue status and conversations in Seerr.
+    Ordinary linked users need `VIEW_ISSUES` or `MANAGE_ISSUES`; linked Jellyfin/Seerr administrators bypass the local viewing check. Users without viewing permission cannot load issue data; the section shows **Could not load issues**, with a **No permission to view issues** toast for an HTTP 403 response. The modal lets you read existing reports/comments, [comment on them](#how-to-comment-close-or-reopen) (administrators can also close and reopen them) or submit another report when authorized.
 
 ### Watchlist Sync
 

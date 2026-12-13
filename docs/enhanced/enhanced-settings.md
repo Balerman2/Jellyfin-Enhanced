@@ -94,6 +94,7 @@ The stock bindings are below. Actions marked *Player* only work in the video pla
 | **Cycle Aspect Ratio** | ++a++ | Player. Cycles **Auto → Cover → Fill**. |
 | **Show Playback Info** | ++i++ | Player. Toggles JE's statistics overlay. |
 | **Subtitle Menu** | ++s++ | Player. Opens the subtitle menu. |
+| **Audio Menu** | Unassigned | Player. Opens the audio track menu. Assign a key to use it. |
 | **Cycle Subtitle Tracks** | ++c++ | Player. Cycles tracks, including **Off**. |
 | **Cycle Audio Tracks** | ++v++ | Player. Cycles audio tracks, without an Off option. |
 | **Increase Playback Speed** | ++plus++ | Player. Steps up through 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75× and 2×. |
@@ -108,7 +109,7 @@ The stock bindings are below. Actions marked *Player* only work in the video pla
 | **Increase Subtitle Offset** | ++right-bracket++ | Player. Shifts subtitles 0.1 s earlier (raises the offset) and briefly shows Jellyfin's subtitle offset panel. |
 | **Sync Subtitles** | ++shift+s++ | Player. Opens or closes [Subtitle Sync](enhanced-features.md#subtitle-sync): choose the line you just heard to sync the subtitles, or search and jump to a line. |
 | **Jump to Last Position** | ++z++ | Player. Returns once to the position saved before your last seek. |
-| **Jump to % of video** | ++0++–++9++ | Player. Seeks to 0%, 10%, … 90%. Can be disabled but not rebound. |
+| **Jump to % of video** | ++0++–++9++ | Player. Jellyfin seeks to 0%, 10%, … 90% and Enhanced shows a message. Disabling it also stops Jellyfin from seeking on the number keys. Can be disabled but not rebound. |
 
 Ordinary shortcuts do not fire while an input or textarea is focused. See [Enhanced features](enhanced-features.md) for the player tools.
 
@@ -167,7 +168,7 @@ Open **Auto-Skip Settings** and turn on the segment types you want to skip.
 
 !!! note "Segment data required"
 
-    Auto-skip needs usable media segment data of the chosen type, commonly supplied by Intro Skipper. The panel says **Depends on Intro-Skipper Plugin being available**.
+    Auto-skip needs usable media segment data of the chosen type, commonly supplied by Intro Skipper or TheIntroDB. The panel says **Depends on the Intro Skipper or TheIntroDB plugin being available**. TheIntroDB fills in segments only when Jellyfin's **Media Segment Scan** task runs.
 
 ??? info "How it works"
 
@@ -250,6 +251,7 @@ Open **UI Settings** and turn on the options you want.
 | **Percentage** / **Time Watched** / **Time Remaining** | **Percentage** | Chooses how **Show Watch Progress** shows progress. |
 | **h:m** / **y:mo:d:h:m** | **h:m** | Selects the time format for time-based progress displays. |
 | **Show File Sizes** | Off | Shows total file size on item details. |
+| **Show Bitrate** | Off | Shows the video bitrate on movie and episode details; click it for the total bitrate. |
 | **Show Audio Languages** | On | Audio language links on item details. |
 | **Add Remove from Continue Watching & Next Up Buttons** | Off | Adds removal buttons to home rows and keeps your playback position. |
 
@@ -387,14 +389,14 @@ Use the admin configuration page to turn server features on and set starting pre
 
 1. Open **Dashboard** → **Plugins** → **Jellyfin Enhanced**.
 2. Select the appropriate tab, or use **Search settings...** to find controls across tabs. Clear the search to restore normal navigation.
-3. Change the controls and click **Save Settings**.
+3. Change the controls. Each change [saves as you make it](../getting-started/settings-overview.md#saving-and-undo), except those that wait for **Apply**.
 4. Refresh affected web clients to load the new configuration.
 
 **Descriptions** shows or hides explanations. Section jumps, previews, and navigation do not save edits; watch the unsaved indicator before leaving.
 
 ??? info "How it works"
 
-    The tabs are [**Overview**](../open-in-jellyfin.md?tab=overview), [**Display**](../open-in-jellyfin.md?tab=display), [**Media Tags**](../open-in-jellyfin.md?jeSection=media-tags), [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere), [**Playback**](../open-in-jellyfin.md?tab=playback), [**Pages**](../open-in-jellyfin.md?tab=pages), [**Extras**](../open-in-jellyfin.md?tab=extras), [**Keyboard**](../open-in-jellyfin.md?tab=keyboard&card=keyboard-shortcuts), [**Services**](../open-in-jellyfin.md?tab=services), [**Seerr**](../open-in-jellyfin.md?tab=seerr), [**\*arr**](../open-in-jellyfin.md?tab=arr), [**Admin**](../open-in-jellyfin.md?tab=admin), **Credits**, and **Docs**. The sidebar groups them and lists each tab's cards (for Media Tags, its sections) underneath. The **Media Tags** tab saves each change as you make it, so it has no **Save Settings**; **Save Settings** on the other tabs never changes a Media Tags setting. See [Tags & badges](tags.md).
+    The tabs are [**Overview**](../open-in-jellyfin.md?tab=overview), [**Display**](../open-in-jellyfin.md?tab=display), [**Media Tags**](../open-in-jellyfin.md?jeSection=media-tags), [**Elsewhere & Reviews**](../open-in-jellyfin.md?tab=elsewhere), [**Playback**](../open-in-jellyfin.md?tab=playback), [**Pages**](../open-in-jellyfin.md?tab=pages), [**Extras**](../open-in-jellyfin.md?tab=extras), [**Keyboard**](../open-in-jellyfin.md?tab=keyboard&card=keyboard-shortcuts), [**Services**](../open-in-jellyfin.md?tab=services), [**Seerr**](../open-in-jellyfin.md?tab=seerr), [**\*arr**](../open-in-jellyfin.md?tab=arr), [**Admin**](../open-in-jellyfin.md?tab=admin), **Credits**, and **Docs**. The sidebar groups them and lists each tab's cards (for Media Tags, its sections) underneath. Saving a setting on the other tabs never changes a Media Tags setting. See [Tags & badges](tags.md).
 
     Some server effects happen immediately. Page integrations can have additional requirements, described below.
 
@@ -406,7 +408,7 @@ Use the admin configuration page to turn server features on and set starting pre
 
 #### Server defaults and overwriting personal settings
 
-Admin Display/Playback preferences generally supply starting values when a user settings file is missing. Existing personal values take precedence; ordinary **Save Settings** does not keep enforcing those defaults.
+Admin Display/Playback preferences generally supply starting values when a user settings file is missing. Existing personal values take precedence; saving them does not keep enforcing those defaults.
 
 To change existing users, a setting that users also hold personally (marked with a small people icon) shows a banner in its card when you change it. **Apply the above** copies only the listed settings to every user. **Apply all plugin settings** replaces all personal preferences with the admin values.
 
@@ -444,6 +446,7 @@ Open [**Display** → **UI Preferences**](../open-in-jellyfin.md?tab=display&car
 | **Watch Progress Default** | **Percentage** | Starts the personal display at **Percentage**, **Time Watched**, or **Time Remaining**. |
 | **Watch Progress Time Format** | **h:m** | Starts the personal time format at **h:m** or **y:mo:d:h:m**. |
 | **Show file sizes** | Off | Starts **Show File Sizes** enabled. |
+| **Show bitrate** | Off | Starts **Show Bitrate** enabled. |
 | **Show available audio languages on item detail page** | On | Starts **Show Audio Languages** enabled; users override it in **UI Settings**. |
 | **Enable "Remove from Continue Watching"** | Off | Starts **Add Remove from Continue Watching & Next Up Buttons** enabled. |
 
@@ -560,7 +563,7 @@ The editable action labels and stock keys match the [Shortcuts table](#shortcuts
 
 [Pages](../open-in-jellyfin.md?tab=pages){ .je-open }
 
-Enable the page, choose its placement, and click **Save Settings**. Bookmarks, Hidden Content, Activity, Leaving Soon, and Catch Up controls are listed below. Follow [JE Pages & Tabs](../getting-started/pages-and-tabs.md) for native Home links, Plugin Pages registration, and automatic or manual Custom Tabs setup.
+Enable the page, choose its placement. Bookmarks, Hidden Content, Activity, Leaving Soon, and Catch Up controls are listed below. Follow [JE Pages & Tabs](../getting-started/pages-and-tabs.md) for native Home links, Plugin Pages registration, and automatic or manual Custom Tabs setup.
 
 ### Bookmarks
 
@@ -679,7 +682,7 @@ Stored watched/favorite/review entries respect viewer library access. Active Str
 
     The usual request returns up to 50 merged entries with no UI pagination. Watched/favorite storage in `activity.json` is capped at 500 entries. Rewatches update the timestamp while retaining maximum progress and completion.
 
-    [**Elsewhere & Reviews** → **User Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=user-reviews) → **Hide reviews from hidden users** and **Hide reviews from disabled users** both default to On. They also filter activity authors, with admin/self exceptions. User Reviews runs independently. Disabling Activity Feed stops watched/favorite collection, but reviews written while it is off can appear when the feed returns. See [Elsewhere & Reviews Settings](../elsewhere/elsewhere-settings.md) for those shared review controls.
+    [**Elsewhere & Reviews** → **User Reviews**](../open-in-jellyfin.md?tab=elsewhere&card=user-reviews) → **Hide reviews from hidden users** and **Hide reviews from disabled users** both default to On. In the Activity Feed they filter only review entries, with admin/self exceptions; watched and favorited entries of hidden or disabled users stay visible. User Reviews runs independently. Disabling Activity Feed stops watched/favorite collection, but reviews written while it is off can appear when the feed returns. See [Elsewhere & Reviews Settings](../elsewhere/elsewhere-settings.md) for those shared review controls.
 
     **Active Streams Header Widget** enables the Active Streams data endpoint as well as the header widget. The feed's live section refreshes every 15 seconds while the document is visible. Stored history does not use that polling. The header widget refreshes on initialization, opening, and manual refresh.
 
@@ -687,7 +690,7 @@ Stored watched/favorite/review entries respect viewer library access. Active Str
 
 [Pages](../open-in-jellyfin.md?tab=pages){ .je-open }
 
-The Leaving Soon page lists everything the removal tool that is on ([Maintainerr or Reclaimerr](tags-status.md#leaving-soon-maintainerr-or-reclaimerr)) will remove, with the days left. Everyone sees the items they can access, soonest first, and can filter **Movies** and **Shows**. It needs a removal tool set up first.
+The Leaving Soon page lists everything the removal tool that is on ([Maintainerr or Reclaimerr](tags-status.md#leaving-soon-maintainerr-or-reclaimerr)) will remove, with the days left. Everyone sees the items they can access, soonest first, and can filter **Movies** and **Shows**. Beside the item count, the heading shows how much storage everything listed will free (each card shows its own size). It needs a removal tool set up first.
 
 1. Set up and turn on a removal tool in the **\*arr** tab (the Maintainerr or Reclaimerr card).
 2. Enable the page under [**Pages** → **Leaving Soon**](../open-in-jellyfin.md?tab=pages&card=leaving-soon) and configure an entry point.
@@ -810,7 +813,7 @@ Open **Docs** to load **Documentation** from the GitHub Pages site, or choose **
 
 ### Awards poster group
 
-[**Media Tags → Groups → Awards**](../open-in-jellyfin.md?jeSection=media-tags&tab=groups) enables chart and winner chips, with the usual position, priority and cap controls (default two). Existing users start off. Administrators first enable Awards under [**Display → Media Tags → Awards Tags**](../open-in-jellyfin.md?tab=display&card=media-tags), choose ribbons, configure the two MDBList lists and a freshness interval (24 hours), and run **Refresh Awards Tags**. IMDb/Letterboxd charts and Certified Fresh require the server MDBList key; Wikidata Oscar/Emmy wins do not. Native posters follow the same group preference. See [Awards Tags](tags-groups.md#awards-tags).
+[**Media Tags → Groups → Awards**](../open-in-jellyfin.md?jeSection=media-tags&tab=groups) enables chart and winner chips, with the usual position, priority and cap controls (default two). Existing users start off. Administrators first enable Awards under [**Media Tags → Groups → Awards**](../open-in-jellyfin.md?jeSection=media-tags&tab=groups&group=awards), choose ribbons, configure the two MDBList lists and a freshness interval (24 hours), and run **Refresh Awards Tags**. IMDb/Letterboxd charts and Certified Fresh require the server MDBList key; Wikidata Oscar/Emmy wins do not. Native posters follow the same group preference. See [Awards Tags](tags-groups.md#awards-tags).
 
 
 ### Quality stream display

@@ -39,7 +39,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.ScheduledTasks
 
         public bool IsHidden => !IsFeatureEnabled(JellyfinEnhanced.Instance?.Configuration);
 
-        public bool IsEnabled => true;
+        public bool IsEnabled => !IsHidden;
 
         public bool IsLogged => true;
 
@@ -65,6 +65,25 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.ScheduledTasks
             if (!IsFeatureEnabled(JellyfinEnhanced.Instance?.Configuration))
             {
                 _logger.Info("[TagCache] Server-Side Tag Cache is disabled; skipping cache refresh (tags will use batch fallback).");
+                progress.Report(100);
+                return Task.CompletedTask;
+            }
+
+            // Idle (nothing reads the cache): only look again for a reader — a
+            // settings.json edited by hand raises no event. Found one: come back
+            // with the same load and catch-up as turning the cache on.
+            if (_tagCacheService.IsIdle)
+            {
+                var wake = _tagCacheService.RescanDemandWhileIdle();
+                if (wake == null)
+                {
+                    _logger.Info("[TagCache] Idle: nothing reads the tag cache; skipping cache refresh.");
+                }
+                else
+                {
+                    wake.Wait(cancellationToken);
+                }
+
                 progress.Report(100);
                 return Task.CompletedTask;
             }

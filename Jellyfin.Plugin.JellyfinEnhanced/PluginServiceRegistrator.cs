@@ -42,10 +42,16 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
             // SeerrHttpHelper.UseClientName(name) selects this for outbound
             // Seerr/TMDB calls.
             serviceCollection.AddHttpClient(Helpers.Jellyseerr.SeerrHttpHelper.NamedClient)
-                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                 {
                     AllowAutoRedirect = false,
-                    UseCookies = false
+                    UseCookies = false,
+                    // A host that drops packets must fail as a connection error (so the next configured
+                    // Seerr URL can be tried) instead of using up the whole request timeout. The built-in
+                    // ConnectTimeout throws a TaskCanceledException, which the proxy cannot tell from a slow answer.
+                    // Backstop for what the callback does not cover (TLS handshake, proxy tunnel).
+                    ConnectTimeout = TimeSpan.FromSeconds(10),
+                    ConnectCallback = (context, ct) => Helpers.Jellyseerr.SeerrHttpHelper.ConnectAsync(context.DnsEndPoint, TimeSpan.FromSeconds(5), ct)
                 })
                 .AddHttpMessageHandler(() => new Helpers.Jellyseerr.SeerrCsrfHandler());
             serviceCollection.AddSingleton<Logger>();
@@ -84,8 +90,21 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
             // "Leaving soon" Home Screen Sections row (registered by reflection once HSS has loaded).
             serviceCollection.AddSingleton<MaintainerrActions>();
             serviceCollection.AddSingleton<ReclaimerrActions>();
+            Services.ArrSearch.ArrHttp.AddHttpClient(serviceCollection);
+            serviceCollection.AddSingleton<Services.ArrSearch.ArrActionService>();
+            serviceCollection.AddSingleton<Services.ArrSearch.ArrHttp>();
+            serviceCollection.AddSingleton<Services.ArrSearch.ArrQueueSnapshot>();
+            serviceCollection.AddSingleton<Services.ArrSearch.ArrProgressService>();
+            serviceCollection.AddSingleton<Services.Acquire.IJellyfinLibraryAccess, Services.Acquire.JellyfinLibraryAccess>();
+            serviceCollection.AddSingleton<Services.Acquire.BridgeImportReadiness>();
+            serviceCollection.AddSingleton<Services.Acquire.JellyfinBridge>();
+            serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.Acquire.JellyfinBridge>());
+            serviceCollection.AddSingleton<Services.ArrSearch.ArrArrivalService>();
+            serviceCollection.AddHostedService(sp => sp.GetRequiredService<Services.ArrSearch.ArrArrivalService>());
             serviceCollection.AddSingleton<LeavingSoonHomeSection>();
             serviceCollection.AddHostedService(sp => sp.GetRequiredService<LeavingSoonHomeSection>());
+            // Reads the Leaving soon facts once after start, so a dropped snapshot is not empty until the hourly task.
+            serviceCollection.AddHostedService<LeavingSoonStartupRefresh>();
             serviceCollection.AddSingleton<AnilistReviewsService>();
             serviceCollection.AddSingleton<ReviewTranslationService>();
             serviceCollection.AddSingleton<MdblistService>();
@@ -158,6 +177,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
             serviceCollection.AddSingleton<RequestIdentityService>();
             serviceCollection.AddSingleton<SpoilerIdentityTagFilter>();
             serviceCollection.AddSingleton<SpoilerUserResolver>();
+            // Users that exist, by id, for the image filter's GetUserData calls
+            // (identity only; cleared when a user is deleted). Jellyfin 12 only:
+            // on 10.11 every lookup reads the user manager.
+            serviceCollection.AddSingleton<UserIdentityCache>();
             serviceCollection.AddSingleton<SpoilerBlurImageFilter>();
             // Per-(user, series) next-unwatched boundary for the advanced
             // category reveals; owns its own bounded cache and evicts on
@@ -173,6 +196,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
             serviceCollection.AddScoped<IEventConsumer<PlaybackStartEventArgs>, SpoilerAutoEnableOnFirstPlayConsumer>();
             serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserCreatedEventArgs>, UserCreatedIdentityInvalidator>();
             serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserDeletedEventArgs>, UserDeletedIdentityInvalidator>();
+            serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserDeletedEventArgs>, UserIdentityCacheInvalidator>();
             serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserUpdatedEventArgs>, ReviewAuthorCacheInvalidator>();
             serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserDeletedEventArgs>, ReviewAuthorCacheInvalidator>();
             serviceCollection.AddScoped<IEventConsumer<Jellyfin.Data.Events.Users.UserLockedOutEventArgs>, ReviewAuthorCacheInvalidator>();

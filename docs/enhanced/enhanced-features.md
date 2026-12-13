@@ -256,7 +256,7 @@ The full list of stock keys, with what each does, is in [Enhanced settings → S
 
     Modifier-only presses are ignored. Conflicts and reserved native player bindings are rejected with a red shake; a dot marks personal overrides. Changes save in your server-side `shortcuts.json`. If your overrides could not be loaded when the page opened, the keys are shown read-only until you reload.
 
-    Administrators can set server bindings in [**Keyboard → Keyboard Shortcuts**](../open-in-jellyfin.md?tab=keyboard&card=keyboard-shortcuts) using its recorder, then **Save Settings**. While recording there, ++delete++ disables an action and ++backspace++ restores its stock binding. Existing personal overrides still take precedence.
+    Administrators can set server bindings in [**Keyboard → Keyboard Shortcuts**](../open-in-jellyfin.md?tab=keyboard&card=keyboard-shortcuts) using its recorder. While recording there, ++delete++ disables an action and ++backspace++ restores its stock binding. Existing personal overrides still take precedence.
 
     Held ++c++ or ++v++ does not repeatedly cycle tracks. Frame stepping uses media frame-rate metadata. When it is missing, JE falls back to 24 fps and shows a notice.
 
@@ -366,7 +366,7 @@ Manage tab-switch playback, temporary speed boosts, and automatic segment skippi
   <figcaption>Holding the video temporarily increases playback to twice normal speed.</figcaption>
 </figure>
 
-For auto-skip, you need Jellyfin's stored media segments from a provider such as Intro Skipper.
+For auto-skip, you need Jellyfin's stored media segments from a provider such as Intro Skipper or TheIntroDB.
 
 ![Auto-Skip Settings and Intro-Skipper dependency notice](../images/enhanced/panel-auto-skip.webp)
 
@@ -497,7 +497,7 @@ See Jellyfin's community/critic scores in the player or briefly show age-rating 
 
 **How to use:** Start playback to see the optional startup badge; reveal the player controls to see score chips beside the time information.
 
-Admin [**Display → Media Tags**](../open-in-jellyfin.md?tab=display&card=media-tags) and [**Playback → Player Behaviour**](../open-in-jellyfin.md?tab=playback&card=player-behaviour), respectively; every option and default is in [Enhanced settings → Playback defaults](enhanced-settings.md#playback-defaults).
+Admin [**Media Tags**](../open-in-jellyfin.md?jeSection=media-tags) and [**Playback → Player Behaviour**](../open-in-jellyfin.md?tab=playback&card=player-behaviour), respectively; every option and default is in [Enhanced settings → Playback defaults](enhanced-settings.md#playback-defaults).
 
 ??? note "Rating metadata and visibility"
 
@@ -634,6 +634,11 @@ Open it through the configured Home tab, Plugin Pages entry or Custom Tabs entry
 
     The list needs a removal tool with an address set (Maintainerr, or Reclaimerr with its token). It stays current while something reads the leaving facts: the Leaving Soon page, the Maintainerr item menu actions, the home row, or the Leaving badge. It does not need the Home Screen Sections plugin.
 
+??? info "Leaving soon row in Wholphin"
+    [Wholphin](https://github.com/damontecres/Wholphin) shows rows defined by its server plugin, and a **Custom Endpoint** row can read the same list as KefinTweaks. In the Wholphin plugin's home rows, add a **Custom Endpoint** row, set **Title** to `Leaving Soon` and **Endpoint** to `/JellyfinEnhanced/leaving-soon/items`, and leave the query parameters and headers empty. The rows are stored once on the server, so every Wholphin device shows it after the app is restarted.
+
+    The list is soonest removal first, movies and series together. Wholphin cannot decode the track details (`MediaSources` and `MediaStreams`) of some 4K files, such as Dolby Vision with HDR10+, and one such title would turn the whole row into an error. JE therefore leaves those two fields out for Wholphin, recognised by its client name, and sends everything else. Other clients get the full items.
+
 ### Catch Up
 
 Sort unwatched movies and shows with a card deck. Touch, mouse, and keyboard actions update your own Jellyfin account.
@@ -755,6 +760,7 @@ See total file size and available audio languages in a title's detail informatio
 | Setting | Default | What it does |
 |---|---|---|
 | **Show file sizes** — admin [**Display**](../open-in-jellyfin.md?tab=display&card=ui-preferences); **Show File Sizes** — personal **UI Settings** | Off | Shows total file size. |
+| **Show bitrate** — admin [**Display**](../open-in-jellyfin.md?tab=display&card=ui-preferences); **Show Bitrate** — personal **UI Settings** | Off | Movies and episodes: the selected version's video bitrate; click to switch to the file's total bitrate. The choice is remembered. |
 | **Show available audio languages on item detail page** — admin [**Display**](../open-in-jellyfin.md?tab=display&card=ui-preferences); **Show Audio Languages** — personal **Media Tags** | On | Shows detail-page audio-language chips. |
 
 ??? note "Supported items and audio-language links"
@@ -859,9 +865,9 @@ Add Material icons and image logos to supported dashboard plugin links, plus opt
 
 **How to use:**
 
-1. Enable **Custom Plugin Menu Icons** and save/reload.
+1. Enable **Custom Plugin Menu Icons** and reload.
 2. For additional links, fill in **Sidebar Custom Links** using the format below.
-3. Use **Test Links** to preview temporary sidebar entries until refresh. **Save Settings** persists them.
+3. Use **Test Links** to preview temporary sidebar entries until refresh. The links themselves save when you leave the box.
 
 ![Dashboard plugin icons and custom-link configuration](../images/other/plugin-icons.webp)
 

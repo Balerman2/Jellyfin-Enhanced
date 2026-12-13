@@ -95,6 +95,17 @@ test('calendar events, instance errors and failures from before an account switc
   await h.P.fetchCalendarEvents(start,end);
   late[1].reject(new Error('offline')); assert.equal(await lateFailure,null);
   assert.deepEqual(plain(h.P.state.events).map(x=>x.id),['b-event']);
+  assert.equal(h.P.state.loadError,false);
+});
+
+test('a failed calendar load is flagged for the page and cleared by the next good load', async t => {
+  let fail=true;
+  const h=setup(t,{core:{api:{plugin:async()=>{if(fail)throw new Error('offline');return {events:[]};}}}});
+  h.expectConsoleError('Calendar Page: Failed to fetch calendar events: Error: offline');
+  await h.P.fetchCalendarEvents(new Date('2026-02-01'),new Date('2026-02-28'));
+  assert.equal(h.P.state.loadError,true);
+  fail=false; await h.P.fetchCalendarEvents(new Date('2026-02-01'),new Date('2026-02-28'));
+  assert.equal(h.P.state.loadError,false);
 });
 
 for (const outcome of ['resolve','reject']) {
@@ -122,6 +133,18 @@ test('calendar requests paginate, normalize type, deduplicate and load only once
   h.switchUser();
   assert.equal(h.P.state.requestedItems.size,0); assert.equal(h.P.state.requestedLoaded,false);
   await h.P.ensureRequestData(); assert.equal(calls.length,4);
+});
+
+test('calendar asks only for the keys of its own requests on every page', async t => {
+  const calls=[];
+  const h=setup(t,{pluginConfig:{JellyseerrEnabled:true},core:{api:{plugin:async path=>{
+    calls.push(new URL(path,'http://test')); return {totalPages:2,requests:[{type:'movie',tmdbId:calls.length}]};
+  }}}});
+  await h.P.ensureRequestData();
+  assert.deepEqual(calls.map(u=>u.pathname),['/arr/requests','/arr/requests']);
+  assert.deepEqual(calls.map(u=>u.searchParams.get('fields')),['keys','keys']);
+  assert.deepEqual(calls.map(u=>u.searchParams.get('filter')),[null,null]);
+  assert.deepEqual([...h.P.state.requestedItems],['movie:1','movie:2']);
 });
 
 test('calendar pending requests cannot install previous account state', async t => {

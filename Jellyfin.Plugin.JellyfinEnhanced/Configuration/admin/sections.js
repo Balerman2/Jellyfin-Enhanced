@@ -16,6 +16,8 @@ JEAdmin.define({
                   desc: 'Select how time-based progress is shown.' },
                 { id: 'showFileSizes', prop: 'ShowFileSizes', type: 'toggle', perUser: true, label: 'Show file sizes',
                   desc: 'Display the file size of each item on item detail pages or collections pages.' },
+                { id: 'showItemBitrate', prop: 'ShowItemBitrate', type: 'toggle', perUser: true, label: 'Show bitrate',
+                  desc: 'Display the video bitrate of movies and episodes on item detail pages. Click it to see the total bitrate of the file.' },
                 { id: 'showAudioLanguages', prop: 'ShowAudioLanguages', type: 'toggle', perUser: true, label: 'Show available audio languages on item detail page',
                   desc: 'List the audio language flags available for each title on its detail page.' },
                 { id: 'removeContinueWatchingEnabled', prop: 'RemoveContinueWatchingEnabled', type: 'toggle', perUser: true, label: 'Enable "Remove from Continue Watching"',
@@ -111,22 +113,6 @@ JEAdmin.define({
                 + '</div>' }]
         },
 
-        // Media Tags settings (quality, genre, language, rating and the other tag groups, layout, rules, colours, the tag
-        // cache and native poster tags) live on the Media Tags tab (#media-tags, outside this page's form, saved one field
-        // at a time). This card has no fields, so this page's load, Save and apply-to-users never read or write any of
-        // them; its links open that tab in place (configPage.html handles links to this page itself).
-        'media-tags': {
-            title: 'Media Tags', icon: 'sell', id: 'mediaTagsCard',
-            items: [{ type: 'custom', html: '<div class="je-media-tags-card"><div class="je-media-tags-card-text">'
-                + '<div class="fieldDescription">Poster tags (quality, genre, language, rating, age rating, status, people), their default layout, rules and colours, the tag cache and Native Poster Tags have their own tab, Media Tags, which saves each change as you make it.</div>'
-                + '<dl class="je-media-tags-card-facts" id="jeMediaTagsCardFacts" aria-live="polite"></dl></div>'
-                + '<a class="jea-btn jea-btn-primary je-media-tags-open" href="#/configurationpage?name=Jellyfin%20Enhanced&amp;jeSection=media-tags"><i class="material-icons" aria-hidden="true">sell</i><span>Open Media Tags</span></a>'
-                + '<div class="je-media-tags-card-links">'
-                + [['layout', 'Layout defaults'], ['groups', 'Groups'], ['rules', 'Rules'], ['colours', 'Colours and text'], ['badges', 'Status badges'], ['server', 'Tag cache &amp; native posters']]
-                    .map(([section, label]) => '<a class="je-media-tags-card-link" href="#/configurationpage?name=Jellyfin%20Enhanced&amp;jeSection=media-tags&amp;tab=' + section + '">' + label + '</a>').join('')
-                + '</div></div>' }]
-        },
-
         'spoiler-guard': {
             title: 'Spoiler Guard', icon: 'blur_on',
             items: [
@@ -138,7 +124,8 @@ JEAdmin.define({
                   desc: 'How strong the blur is. <strong>5</strong> is barely smudged, <strong>40</strong> is the recommended default (characters become unrecognisable but the colours still come through), <strong>100</strong> is almost a solid colour wash. Applies to "Blur images" mode, and to "Show stock cards" mode when an item has no safe parent art to substitute (e.g. a directly-opted-in movie), where the original is blurred as a fallback.' },
                 tog('spoilerBlurArtwork', 'Also hide the wide backdrop / fanart', 'By default the protection covers posters, episode thumbs, and screenshots, but leaves the wide cinematic backdrop / fanart on detail pages alone (it\'s usually atmosphere, not plot). Turn this on if you want backdrops hidden too for maximum protection.'),
                 tog('spoilerKeepMoviePosters', 'Keep movie posters visible', 'When on, a protected movie\'s poster still shows in full, but the scene thumbnails inside the movie\'s detail page (chapters, screenshots) stay hidden. Useful if you find movie posters are usually marketing art that doesn\'t give plot away, while the chapter scene-thumbs inside the movie do. Doesn\'t affect TV shows.'),
-                tog('spoilerKeepSeasonPosters', 'Keep season posters visible', 'When on, season posters of a protected show are shown normally, even for seasons you have not started. Episode thumbnails, descriptions and ratings stay hidden. Off by default because later-season artwork can give plot away; while off, users can still choose to see them in their own settings.'),
+                tog('spoilerKeepSeasonPosters', 'Keep season posters visible', 'When on, season posters of a protected show are shown normally, even for seasons you have not started. Descriptions and ratings stay hidden, and episode thumbnails have their own setting. Off by default because later-season artwork can give plot away; while off, users can still choose to see them in their own settings.'),
+                tog('spoilerKeepEpisodeThumbnails', 'Keep episode thumbnails visible', 'When on, the thumbnails of unwatched episodes on a protected show are shown normally. Descriptions, titles and ratings still follow the settings below, and chapter images and seek previews stay protected.'),
                 tog('spoilerBlurTrickplay', 'Hide trickplay seek previews', 'Protects the scrubbing thumbnails the player shows while you seek through an unwatched protected episode or movie. Sheets that end before your saved progress are still shown. Turn this off to always show seek previews. Users can also turn it off for themselves in their Spoiler Guard settings.'),
                 tog('spoilerBlurStrictRefresh', 'Strict refresh mode (full page reload after toggle)', 'After a user flips Spoiler Guard on or off, card images update on the page instantly. By default, on-page text (description, episode titles, ratings) only refreshes when they navigate next. Turn this on to also reload the whole page after a toggle so the text updates straight away, at the cost of a brief page flash. Most users prefer it off for the smoother feel.'),
                 { type: 'group', title: 'Auto-enable', open: true, items: [
@@ -167,7 +154,7 @@ JEAdmin.define({
                     tog('spoilerStripTaglines', 'Hide taglines', 'Marketing taglines like "Everything changes tonight" basically advertise the twist. Recommended on.'),
                     tog('spoilerStripRatings', 'Hide ratings', 'Hides both the community and critic ratings on unwatched episodes. A standout score like "9.8/10" on a specific episode usually signals a major event. Recommended on.'),
                     tog('spoilerStripPremiereDate', 'Hide air date', 'A long gap before a particular episode can give away "this one\'s the season finale" without even reading the title. Hides the date so the schedule itself stays a surprise.'),
-                    tog('spoilerReplaceTitle', 'Replace episode titles', 'Swaps episode names like "The Death of X" for "Season 2, Episode 6". Some clients show the title in navigation tooltips and breadcrumbs where the swap can look a bit clinical; turn off if your users prefer to keep the original titles visible.'),
+                    tog('spoilerReplaceTitle', 'Replace episode titles', 'Swaps episode names like "The Death of X" for "Season 2, Episode 6". Some clients show the title in navigation tooltips and breadcrumbs where the swap can look a bit clinical; While on, it also clears track names, file paths, trailers and similar fields that can contain the title. Turn off if your users prefer to keep the original titles visible.'),
                     tog('spoilerStripCast', 'Hide cast on unwatched episodes', 'An unexpected guest star, or a regular suddenly missing from the cast list, can give away the whole episode. Hides the cast on unwatched episodes; pick what counts as "cast" below.'),
                     sel('spoilerStripCastMode', 'Cast hiding scope', [['GuestStars', 'Guest stars only (recommended)'], ['All', 'Entire cast (regulars + guest stars)']],
                         '<strong>Guest stars only</strong> keeps the regular cast visible, since they\'re in every episode anyway and don\'t give anything away. <strong>Entire cast</strong> is the strict option for shows where the recurring cast appearing or not appearing in a given episode is itself the spoiler.', { showIf: 'spoilerStripCast' }),
@@ -203,10 +190,11 @@ JEAdmin.define({
                     + '<div class="je-setting-description" data-desc-for="mdblistApiKey"><div class="fieldDescription">Your API key from <a class="sectionTitle" href="https://mdblist.com/preferences/#api" target="_blank">mdblist.com</a>.</div></div>' },
                 tog('mdblistRatingsShowOnItemDetails', 'Show Ratings Row on Item Details', 'Displays the MDBList ratings row on item-details pages.'),
                 tog('mdblistRatingsShowPercentSymbol', 'Show % Symbol', 'Appends "%" after each rating badge\'s number.'),
-                sel('mdblistRatingsScale', 'Rating Scale', [['100', '0-100 (MDBList score)'], ['10', '0-10'], ['5', '0-5']], 'Scale of the numbers on the item-details ratings row. 0-10 and 0-5 show one decimal (e.g. 6.4) and no % symbol. Default 0-100.'),
+                sel('mdblistRatingsScale', 'Rating Scale', [['100', '0-100 (MDBList score)'], ['10', '0-10'], ['5', '0-5'], ['source', 'Each source\'s own scale']], 'Scale of the numbers on the item-details ratings row. Each source\'s own scale shows IMDb, Metacritic User and MAL out of 10, Letterboxd out of 5 and the rest out of 100. Numbers out of 10 or 5 show one decimal (e.g. 6.4) and no % symbol. Default 0-100.'),
+                tog('mdblistRatingsScaleOnPosters', 'Use These Scales on Poster Tags', 'Poster rating tags then write MDBList sources with the Rating Scale, row dropdowns and % setting. Community and critic ratings do not change. Off keeps the usual poster formats.'),
                 { type: 'group', title: 'Configure ratings shown', items: [
                     { type: 'note', html: 'Pick which ratings appear on the item-details row, and the order they\'re shown in. Use the '
-                        + arrow('up') + ' / ' + arrow('down') + ' buttons to reorder. All checked by default.' },
+                        + arrow('up') + ' / ' + arrow('down') + ' buttons to reorder. All checked by default. The dropdown on a row sets that source\'s scale; Default follows Rating Scale.' },
                     // Filled by renderMdblistSourcesAdmin in configPage.html (the Services tab copy gets its own list, kept in step there).
                     { type: 'custom', html: '<div id="mdblistRatingsSourcesAdmin"></div>' }
                 ] },
@@ -264,7 +252,7 @@ JEAdmin.define({
             { id: 'IGNORE_PROVIDERS', prop: 'IGNORE_PROVIDERS', type: 'text', label: 'Ignore Providers', placeholder: 'e.g., .*with Ads, Hulu',
               desc: 'A list of providers to ignore from the default region (supports regex). <a class="sectionTitle" href="https://cdn.jsdelivr.net/gh/n00bcodr/Jellyfin-Elsewhere/resources/providers.txt" target="_blank">Full List</a>' },
             { id: 'ElsewhereUseSeerrRegion', prop: 'ElsewhereUseSeerrRegion', type: 'toggle', default: false, label: 'Use each user\'s Seerr streaming region',
-              desc: 'Look up streaming providers in the Seerr "Streaming Region" of each user (their own Seerr setting, else Seerr\'s global one, else US as Seerr does) and ignore the Default Region and users\' own Elsewhere country for providers. Needs the Seerr integration. If Seerr gives no region, the Default Region is used.' },
+              desc: 'Use each user\'s Seerr "Streaming Region" (their own Seerr setting, else Seerr\'s global one, else US as Seerr does) for streaming providers and release dates, ahead of the user\'s own Elsewhere country and the Default Region. Needs the Seerr integration. If Seerr cannot be read, the user\'s Elsewhere country or the Default Region is used.' },
             { id: 'ElsewhereSeasonProviders', prop: 'ElsewhereSeasonProviders', type: 'toggle', default: true, label: 'Per-season providers',
               desc: 'On Series and Season pages, look up streaming providers per season from TMDB. Requires a TMDB API key (not available when Elsewhere runs on Seerr data). A season is labelled only when seasons differ; seasons TMDB has no data for fall back to the series providers. Only applies when the series uses the default (aired) season order. Users can turn this off for themselves in the Elsewhere search settings.' },
             { type: 'group', title: 'Custom Branding', items: [
@@ -365,6 +353,10 @@ JEAdmin.define({
               desc: 'Enter the browser\'s Picture-in-Picture mode when switching tabs (browser support required).' },
             { id: 'longPress2xEnabled', prop: 'LongPress2xEnabled', type: 'toggle', perUser: true, label: 'Long press/hold for 2x speed β',
               desc: 'Long-press anywhere on the player to temporarily play at 2x speed; release to return to normal speed. Beta, touch devices only.' },
+            { id: 'pipButtonEnabled', prop: 'PipButtonEnabled', type: 'toggle', perUser: true, label: 'Show Picture-in-Picture Button in the Player',
+              desc: 'Adds a Picture-in-Picture button to the player controls on touch devices where the player has none (browser support required).' },
+            { id: 'jumpBackButtonEnabled', prop: 'JumpBackButtonEnabled', type: 'toggle', perUser: true, label: 'Show Jump to Last Position Button in the Player',
+              desc: 'Adds a button to the player controls that returns to the position before the last seek. Touch devices only.' },
             { id: 'showPlaybackRatingBadge', prop: 'ShowPlaybackRatingBadge', type: 'toggle', label: 'Show Age Rating When Playback Starts',
               desc: 'Briefly shows the age rating in a corner of the player when a video starts, followed by a line of any content-advisory tags (such as violence or strong language) and a line of its genres.' },
             { id: 'pauseScreenEnabled', prop: 'PauseScreenEnabled', type: 'toggle', perUser: true, label: 'Enable Custom Pause Screen',
@@ -375,15 +367,15 @@ JEAdmin.define({
         title: 'Auto-Skip', icon: 'skip_next',
         items: [
             { id: 'autoSkipIntro', prop: 'AutoSkipIntro', type: 'toggle', perUser: true, label: 'Auto-skip Intro',
-              desc: 'Automatically skip detected intros. Requires the Intro Skipper plugin.' },
+              desc: 'Automatically skip detected intros. Requires a media segment provider such as Intro Skipper or TheIntroDB.' },
             { id: 'autoSkipOutro', prop: 'AutoSkipOutro', type: 'toggle', perUser: true, label: 'Auto-skip Outro',
-              desc: 'Automatically skip detected outros (end credits). Requires the Intro Skipper plugin.' },
+              desc: 'Automatically skip detected outros (end credits). Requires a media segment provider such as Intro Skipper or TheIntroDB.' },
             { id: 'autoSkipRecap', prop: 'AutoSkipRecap', type: 'toggle', perUser: true, label: 'Auto-skip Recap',
-              desc: 'Automatically skip detected recaps ("previously on"). Requires a media segment provider such as Intro Skipper.' },
+              desc: 'Automatically skip detected recaps ("previously on"). Requires a media segment provider such as Intro Skipper or TheIntroDB.' },
             { id: 'autoSkipPreview', prop: 'AutoSkipPreview', type: 'toggle', perUser: true, label: 'Auto-skip Preview',
-              desc: 'Automatically skip detected previews of what comes next. Requires a media segment provider such as Intro Skipper.' },
+              desc: 'Automatically skip detected previews of what comes next. Requires a media segment provider such as Intro Skipper or TheIntroDB.' },
             { id: 'autoSkipCommercial', prop: 'AutoSkipCommercial', type: 'toggle', perUser: true, label: 'Auto-skip Commercial',
-              desc: 'Automatically skip detected commercials. Requires a media segment provider such as Intro Skipper.' }
+              desc: 'Automatically skip detected commercials. Requires a media segment provider such as Intro Skipper or TheIntroDB.' }
         ]
     },
     'pb-subtitles': {
@@ -573,7 +565,7 @@ JEAdmin.define({
                 T('downloadsPagePollingEnabled', 'DownloadsPagePollingEnabled', 'Enable Auto-Refresh',
                     'Periodically refresh the Requests page so download progress updates without manual reload.', { default: true }),
                 { id: 'downloadsPollIntervalSeconds', prop: 'DownloadsPollIntervalSeconds', type: 'number', min: 30, max: 300, default: 30, label: 'Poll Interval (seconds)',
-                  desc: 'How often to refresh download status automatically. Minimum is 30 seconds and applies only when auto-refresh is enabled.',
+                  desc: 'How often the Requests page refreshes download status while auto-refresh is on. It also sets how often the download ring and import pickup (under Search &amp; Manage) check Sonarr/Radarr, with or without auto-refresh. Minimum is 30 seconds.',
                   showIf: 'downloadsPagePollingEnabled',
                   toConfig: (v) => { const n = Math.floor(Number(v)); return n >= 30 ? n : 30; } }
             ]
@@ -1113,6 +1105,24 @@ JEAdmin.define({
               desc: 'When off (default), a single matching Sonarr/Radarr instance renders as a plain icon/text.<br/>When on, it also shows the episode count (e.g. 22/41) and a colored left border indicating download status. Multi-instance dropdowns always show this detail.' }
         ]
     },
+    'arr-search': {
+        title: 'Search & Manage', icon: 'search',
+        items: [
+            { id: 'arrSearchEnabled', prop: 'ArrSearchEnabled', type: 'toggle', main: true, label: 'Enable Search in the item menu',
+              desc: 'Adds <strong>Search in Sonarr/Radarr</strong> and <strong>Interactive Search</strong> to the item menu for administrators. Automatic search works for movies, series, seasons and episodes. Interactive Search lets you pick a release for a movie, season or episode. Reload the web client after saving.' },
+            { id: 'arrSearchManageEnabled', prop: 'ArrSearchManageEnabled', type: 'toggle', label: 'Enable Manage (monitor and add)',
+              desc: 'Adds <strong>Manage in Sonarr/Radarr</strong> to the item menu. Administrators can change monitoring, add a movie or series, start a search and follow downloads.' },
+            { id: 'arrStatusArtworkProgressEnabled', prop: 'ArrStatusArtworkProgressEnabled', type: 'toggle', default: true, label: 'Show download progress on artwork',
+              desc: 'While a title is in a Sonarr/Radarr download queue, its poster on the details page and its library cards show a ring with the percentage (a spinning ring when the percentage is unknown, a full pulsing ring while it is being imported). A better copy of a title you already have shows the ring without darkening the artwork. Administrators only. Needs Search to be on and an enabled Sonarr or Radarr instance.' },
+            { id: 'arrArrivalEnabled', prop: 'ArrArrivalEnabled', type: 'toggle', default: true, label: 'Pick up Sonarr/Radarr imports right away and refresh open pages',
+              desc: 'When Sonarr or Radarr imports a file for a movie or series that is already in Jellyfin, Jellyfin adds it at once instead of waiting for a library scan, and an open details page refreshes itself (a season or series page once per visit). Never while you are playing, typing or have a dialog open. Brand-new movies and series are still left to the library scan. If Jellyfin sees your media under different folders than Sonarr/Radarr, add <strong>Path mappings</strong> on each instance above. The pickup runs on the server for everyone who can see the library, with or without an administrator signed in; only the download ring and the open-page refresh are administrator-only. Needs Search to be on and an enabled Sonarr or Radarr instance.' },
+            // A linked copy of the Requests card's Poll Interval (jeAdmin.js keeps the two in step; the original saves it), so
+            // the setting stays reachable while the ring or pickup uses it with that page or its auto-refresh off.
+            { id: 'downloadsPollIntervalSeconds--mirror', type: 'number', manual: true, min: 30, max: 300, label: 'Poll Interval (seconds)',
+              desc: 'How often the download ring and import pickup check Sonarr/Radarr (more often while a download is moving and a page shows its progress). The same setting as <strong>Poll Interval</strong> under Requests Page, which also sets how often that page auto-refreshes. Minimum is 30 seconds.',
+              showIf: { anyOf: ['arrStatusArtworkProgressEnabled', 'arrArrivalEnabled'] } }
+        ]
+    },
     'arr-tags': {
         title: 'Tags Sync', icon: 'label',
         items: [
@@ -1145,7 +1155,7 @@ JEAdmin.define({
         icon: 'insights',
         class: 'je-fieldset-wide',
         items: [
-            { type: 'note', html: 'Fully opt-in and off by default. No URLs, API keys, usernames, filenames, or media titles are ever collected. Turning this on always includes just an anonymous install ID, plugin version, and Jellyfin version/target, enough to answer "how many installs are on the latest version." Untick all three options to share only that. Use the preview below to see exactly what would be sent, or read <a class="sectionTitle" href="https://n00bcodr.github.io/Jellyfin-Enhanced/advanced/community-analytics/" target="_blank" rel="noopener">what each option collects and why</a>.' },
+            { type: 'note', html: 'Fully opt-in and off by default. No URLs, API keys, usernames, filenames, or media titles are ever collected. Turning this on always includes just an anonymous install ID, plugin version, and Jellyfin version/target, enough to answer "how many installs are on the latest version." Untick all three options to share only that. Use the preview below to see exactly what would be sent, or read <a class="sectionTitle" href="https://n00bcodr.github.io/Jellyfin-Enhanced/latest/advanced/community-analytics/" target="_blank" rel="noopener">what each option collects and why</a>.' },
             { id: 'analyticsEnabled', type: 'toggle', main: true, manual: true, label: 'Share Anonymous Usage Statistics',
               desc: 'Periodically sends an anonymous report to the Jellyfin Enhanced community analytics project. Each install gets a random ID that identifies nothing about you or your server.' },
             { type: 'custom', html: '<div id="analyticsSubOptionsContainer"></div>' },
@@ -1318,7 +1328,7 @@ JEAdmin.define({
             { id: 'LeavingSoonMaintainerrActions', prop: 'LeavingSoonMaintainerrActions', type: 'toggle', default: true, label: 'Mark, keep and postpone from the item menu',
               desc: 'Administrators get <strong>Mark for removal</strong>, <strong>Keep</strong> and <strong>Postpone removal</strong> in a movie or series\' &#8942; menu (with Reclaimerr, each takes an exact day). Maintainerr: items are added to or removed from its existing manual collection for their library. Marking applies at once, with an Undo.' },
             { id: 'LeavingSoonHomeRow', prop: 'LeavingSoonHomeRow', type: 'toggle', default: true, label: 'Leaving soon home row',
-              desc: 'A <strong>Leaving soon</strong> row on the <a class="sectionTitle" href="https://github.com/IAmParadox27/jellyfin-plugin-home-sections/" target="_blank" rel="noopener">Home Screen Sections</a> home page, soonest removal first. Needs the Home Screen Sections and File Transformation plugins. It is added enabled for everyone; users with their own section list can turn it on or off there.<br>Using <a class="sectionTitle" href="https://github.com/ranaldsgift/KefinTweaks" target="_blank" rel="noopener">KefinTweaks</a> instead? Its home sections can read the same list from <code>/JellyfinEnhanced/leaving-soon/items</code>, without Home Screen Sections. See the <a class="sectionTitle" href="https://n00bcodr.github.io/Jellyfin-Enhanced/enhanced/enhanced-features/#leaving-soon" target="_blank" rel="noopener">documentation</a> for the steps.' },
+              desc: 'A <strong>Leaving soon</strong> row on the <a class="sectionTitle" href="https://github.com/IAmParadox27/jellyfin-plugin-home-sections/" target="_blank" rel="noopener">Home Screen Sections</a> home page, soonest removal first. Needs the Home Screen Sections and File Transformation plugins. It is added enabled for everyone; users with their own section list can turn it on or off there.<br>Using <a class="sectionTitle" href="https://github.com/ranaldsgift/KefinTweaks" target="_blank" rel="noopener">KefinTweaks</a> instead? Its home sections can read the same list from <code>/JellyfinEnhanced/leaving-soon/items</code>, without Home Screen Sections. See the <a class="sectionTitle" href="https://n00bcodr.github.io/Jellyfin-Enhanced/latest/enhanced/enhanced-features/#leaving-soon" target="_blank" rel="noopener">documentation</a> for the steps.' },
             { type: 'custom', html: '<div class="inputContainer jea-row"><button type="button" id="leavingSoonCopyKefinBtn" class="jea-btn"><i class="material-icons" aria-hidden="true" style="font-size:1.1em;vertical-align:middle;margin-right:4px">content_copy</i><span>Copy KefinTweaks section</span></button>'
                 + '<div class="jea-hint">Copies a Leaving soon section for KefinTweaks. In KefinTweaks, open Enhanced Home Screen, New Section, Advanced, Import and paste it.</div></div>',
               init: () => {
@@ -1451,7 +1461,7 @@ JEAdmin.maintainerr = (function () {
         if (!button || button._wired) return;
         button._wired = true;
         // Maintainerr and Reclaimerr are one choice: switching either on switches the other off.
-        document.addEventListener('change', (e) => {
+        window.JEAdmin.onDocument('change', (e) => {
             const t = e.target;
             if (!t || !t.checked || (t.id !== 'LeavingSoonMaintainerrEnabled' && t.id !== 'ReclaimerrEnabled')) return;
             const other = el(t.id === 'ReclaimerrEnabled' ? 'LeavingSoonMaintainerrEnabled' : 'ReclaimerrEnabled');
@@ -1459,7 +1469,7 @@ JEAdmin.maintainerr = (function () {
         });
         button.addEventListener('click', () => load(true));
         // The server's answer changes while the page is open (schedule, other admins): look again when the tab is opened.
-        document.addEventListener('click', (e) => {
+        window.JEAdmin.onDocument('click', (e) => {
             const tab = e.target.closest && e.target.closest('.jellyfin-tab-button[data-tab="services"]');
             if (tab) setTimeout(() => load(false), 0);
         });

@@ -118,7 +118,7 @@
     ];
 
     /** The user guide section behind each tab (docs/enhanced/tags.md headings). */
-    const DOCS_URL = 'https://n00bcodr.github.io/Jellyfin-Enhanced/enhanced/tags/';
+    const DOCS_URL = 'https://n00bcodr.github.io/Jellyfin-Enhanced/latest/enhanced/tags/';
     const DOCS_ANCHORS = { overview: 'set-up-your-tags', layout: 'layouts', groups: 'tag-groups-order-position-limits', rules: 'rules-and-locked-items', colours: 'tag-styles-and-css', badges: 'badges-and-priority', server: 'server-side-tag-cache' };
 
     /**
@@ -127,7 +127,7 @@
      * the ApplyDefaults helpers it calls), PascalCase on the server.
      */
     const SEEDED_KEYS = [
-        'QualityTagsEnabled', 'ShowResolutionTag', 'ShowSourceTag', 'ShowEditionTag', 'EditionTagOrder', 'ShowRuntimeTag', 'RuntimeTagOrder', 'ShowAspectRatioTag', 'AspectRatioTagOrder', 'ShowFrameRateTag', 'FrameRateTagOrder', 'ShowVersionsTag', 'VersionsTagOrder', 'ShowLowQualitySourceTag',
+        'QualityTagsEnabled', 'ShowResolutionTag', 'ShowSourceTag', 'ShowEditionTag', 'EditionTagOrder', 'ShowRuntimeTag', 'RuntimeTagOrder', 'ShowAspectRatioTag', 'AspectRatioTagOrder', 'ShowFrameRateTag', 'FrameRateTagOrder', 'ShowVersionsTag', 'VersionsTagOrder', 'ShowBitrateTag', 'BitrateTagOrder', 'ShowLowQualitySourceTag',
         'ShowDynamicRangeTag', 'ShowSpecialFormatTag', 'ShowVideoCodecTag', 'ShowAudioInfoTag', 'ResolutionTagOrder', 'SourceTagOrder',
         'DynamicRangeTagOrder', 'SpecialFormatTagOrder', 'VideoCodecTagOrder', 'AudioInfoTagOrder', 'GenreTagsEnabled', 'LanguageTagsEnabled',
         'RatingTagsEnabled', 'AgeRatingTagsEnabled', 'StatusTagsEnabled', 'PeopleTagsEnabled', 'TagsHideOnHover', 'QualityTagsPosition',
@@ -652,9 +652,9 @@
      */
     function notify(event) {
         for (const view of Array.from(store.views)) view(event);
-        // The configuration page follows along (its Display card summary, the sidebar's unsaved mark).
+        // The configuration page follows along (its quick actions, the sidebar's unsaved mark, the list of changes).
         try {
-            document.dispatchEvent(new CustomEvent('je-media-tags-store', { detail: { type: event.type, values: event.values || null, state: store.state } }));
+            document.dispatchEvent(new CustomEvent('je-media-tags-store', { detail: { type: event.type, values: event.values || null, previous: event.previous || null, state: store.state } }));
         } catch { /* no DOM events (tests without a document) */ }
     }
 
@@ -769,6 +769,8 @@
             }
             store.itemFlight = { value: sent.get(itemKey), edits: itemEdits };
         }
+        // What each field held before this save, for the configuration page's undo.
+        const previous = Object.fromEntries(Array.from(sent.keys()).filter((key) => store.base.has(key)).map((key) => [key, copy(store.base.get(key))]));
         setStoreState('saving');
         let refused = false;
         const saving = (async () => {
@@ -800,7 +802,7 @@
                     }
                 }
                 store.failed = [];
-                notify({ type: 'saved', values: Object.fromEntries(Array.from(sent.keys()).map((key) => [key, key in stored ? stored[key] : changes[key]])) });
+                notify({ type: 'saved', previous, values: Object.fromEntries(Array.from(sent.keys()).map((key) => [key, key in stored ? stored[key] : changes[key]])) });
                 return true;
             } catch (err) {
                 const rejection = await rejectionOf(err);

@@ -89,22 +89,28 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
         /// The leaving titles as a standard Jellyfin item list (<c>{Items, TotalRecordCount}</c>, soonest removal first,
         /// movies and series the user can see). Meant for other home screen plugins such as KefinTweaks, whose custom
         /// sections read any path that answers like <c>/Items</c>. Does not need the Home row or Page switches.
+        /// Without <paramref name="userId"/> it is the signed-in user's list; an administrator or API key can name another
+        /// user (an API key has no user of its own, so it must).
         /// </summary>
         [HttpGet("items")]
         [Authorize]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         [Produces("application/json")]
-        public ActionResult<QueryResult<BaseItemDto>> Items([FromQuery] int? limit)
+        public ActionResult<QueryResult<BaseItemDto>> Items([FromQuery] int? limit, [FromQuery] Guid? userId = null)
         {
             var config = JellyfinEnhanced.Instance?.Configuration;
             if (config == null || !LeavingSoonService.ApiConfigured(config)) return NotFound();
-            var userId = UserHelper.GetCurrentUserId(User);
-            var user = userId.HasValue && userId.Value != Guid.Empty ? _userManager.GetUserById(userId.Value) : null;
+            var targetId = UserHelper.GetUserId(User, userId);
+            var user = targetId.HasValue && targetId.Value != Guid.Empty ? _userManager.GetUserById(targetId.Value) : null;
             if (user == null) return Forbid();
 
             var items = LeavingSoonSectionResults.Order(_leaving.MaintainerrItems(config), id => _libraryManager.GetItemById(id), item => item.IsVisibleStandalone(user));
             if (limit is > 0) items = items.Take(limit.Value).ToList();
-            var dtos = _dtoService.GetBaseItemDtos(items, new DtoOptions(), user);
+            // Wholphin cannot decode the track lists of some 4K files (VideoRangeType DOVIWithHDR10Plus), so it gets the list without them.
+            var options = new DtoOptions();
+            if (string.Equals(UserHelper.GetClaimValue(User, "Jellyfin-Client"), "Wholphin", StringComparison.OrdinalIgnoreCase))
+                options.Fields = options.Fields.Where(f => f != ItemFields.MediaSources && f != ItemFields.MediaStreams).ToArray();
+            var dtos = _dtoService.GetBaseItemDtos(items, options, user);
             return new QueryResult<BaseItemDto>(dtos);
         }
 
@@ -124,19 +130,33 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
             var user = userId.HasValue && userId.Value != Guid.Empty ? _userManager.GetUserById(userId.Value) : null;
             if (user == null) return Forbid();
 
-            var items = new List<object>();
+            var leaving = new List<(BaseItem Item, long? DeleteAt)>();
             foreach (var (id, deleteAt) in _leaving.MaintainerrItems(config)
                 .OrderBy(m => m.DeleteAt ?? long.MaxValue))
             {
                 // Standalone: the library the item is in must be one the user may open, not only its rating (as the item list route does).
                 var item = _libraryManager.GetItemById(id);
                 if (item == null || !item.IsVisibleStandalone(user)) continue;
-                var versionOnly = _leaving.IsVersionOnly(id, config);
-                // What leaving frees: the removal tool's own figure (Reclaimerr's, which alone knows which copy goes), else the library's.
-                var size = _leaving.SizeOf(id, config);
-                items.Add(Describe(item, deleteAt, versionOnly, versionOnly ? size : size ?? SizeOf(item)));
-                if (items.Count >= MaxItems) break;
+                leaving.Add((item, deleteAt));
+                if (leaving.Count >= MaxItems) break;
             }
+
+            var listed = leaving.Select(l => l.Item.Id).ToHashSet();
+            var items = leaving.Select(l =>
+            {
+                var (item, deleteAt) = l;
+                var versionOnly = _leaving.IsVersionOnly(item.Id, config);
+                // What leaving frees: the removal tool's own figure (Reclaimerr's, which alone knows which copy goes), else the library's.
+                var size = _leaving.SizeOf(item.Id, config);
+                // A season or episode listed beside its series (or season) is already in that one's size: the page's total skips it.
+                var within = item switch
+                {
+                    Episode e => listed.Contains(e.SeasonId) || listed.Contains(e.SeriesId),
+                    Season s => listed.Contains(s.SeriesId),
+                    _ => false,
+                };
+                return Describe(item, deleteAt, versionOnly || IsOneCopy(item), versionOnly ? size : size ?? SizeOf(item), within);
+            }).ToList();
 
             var reclaimerr = LeavingSoonService.UsesReclaimerr(config);
             var admin = IsAdmin();
@@ -218,24 +238,28 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
         }
 
         /// <summary>
-        /// What leaving frees, from the library's own file sizes: a movie's file, or all of a series' episode files. Null when no size
-        /// is known. Used when the removal tool gives none (Maintainerr never does).
+        /// What leaving frees, from the library's own file sizes: a movie's or episode's file, or all of a series' or season's episode
+        /// files. Null when no size is known. Used when the removal tool gives none (Maintainerr never does).
         /// </summary>
         private long? SizeOf(BaseItem item)
         {
             try
             {
                 long total = 0;
-                if (item is Series series)
+                if (item is Series or Season)
                 {
+                    // A season's episodes are found through the show: a season with no folder of its own is no ancestor of them.
                     var episodes = _libraryManager.GetItemList(new InternalItemsQuery
                     {
-                        AncestorIds = new[] { series.Id },
+                        AncestorIds = new[] { item is Season season ? season.SeriesId : item.Id },
                         IncludeItemTypes = new[] { Jellyfin.Data.Enums.BaseItemKind.Episode },
                         Recursive = true,
                         IsVirtualItem = false,
                     });
-                    foreach (var episode in episodes) total += (episode as MediaBrowser.Controller.Entities.Video)?.Size ?? 0;
+                    foreach (var episode in episodes.OfType<Episode>())
+                    {
+                        if (item is Series || episode.SeasonId == item.Id) total += episode.Size ?? 0;
+                    }
                 }
                 else if (item is MediaBrowser.Controller.Entities.Video video) total = video.Size ?? 0;
                 return total > 0 ? total : null;
@@ -246,8 +270,33 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
             }
         }
 
+        /// <summary>
+        /// A series or season of a show that is also in another library (a 4K and an HD copy): what leaves is one version of it, as with a
+        /// movie kept in several versions.
+        /// </summary>
+        private bool IsOneCopy(BaseItem item)
+        {
+            var series = item as Series ?? (item as Season)?.Series;
+            if (series == null) return false;
+            try
+            {
+                var providers = series.ProviderIds?.Where(p => !string.IsNullOrWhiteSpace(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+                if (providers == null || providers.Count == 0) return false;
+                return _libraryManager.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { Jellyfin.Data.Enums.BaseItemKind.Series },
+                    HasAnyProviderId = providers,
+                    Recursive = true,
+                }).Any(s => s.Id != series.Id);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         /// <summary>The page's view of one item.</summary>
-        internal static object Describe(BaseItem item, long? deleteAt, bool versionOnly = false, long? size = null) => new
+        internal static object Describe(BaseItem item, long? deleteAt, bool versionOnly = false, long? size = null, bool within = false) => new
         {
             id = item.Id.ToString("N"),
             name = item is Episode episode ? (episode.SeriesName ?? item.Name) : item is Season season ? (season.SeriesName ?? item.Name) : item.Name,
@@ -257,6 +306,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Controllers
             deleteAt,
             versionOnly,
             size,
+            within,
         };
     }
 }

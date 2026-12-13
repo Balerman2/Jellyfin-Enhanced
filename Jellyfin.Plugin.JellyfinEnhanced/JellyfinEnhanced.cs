@@ -122,24 +122,26 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
                         var seen = new HashSet<string>(StringComparer.Ordinal);
                         var dedupedReversed = new List<Shortcut>(originalShortcuts.Count);
                         var emptyKeyNames = new HashSet<string>(StringComparer.Ordinal);
+                        var defaults = new PluginConfiguration().Shortcuts ?? new List<Shortcut>();
+                        // Actions that ship without a key: an empty key is their normal state, not damage.
+                        var unassigned = defaults.Where(d => string.IsNullOrEmpty(d.Key)).Select(d => d.Name).ToHashSet();
                         for (int i = originalShortcuts.Count - 1; i >= 0; i--)
                         {
                             var s = originalShortcuts[i];
                             var name = s?.Name ?? string.Empty;
                             if (string.IsNullOrEmpty(name)) continue;
-                            if (string.IsNullOrEmpty(s?.Key))
+                            if (s?.Key == null || (s.Key.Length == 0 && !unassigned.Contains(name)))
                             {
                                 emptyKeyNames.Add(name);
                                 continue;
                             }
-                            if (seen.Add(name)) dedupedReversed.Add(s!);
+                            if (seen.Add(name)) dedupedReversed.Add(s);
                         }
                         var deduped = new List<Shortcut>(dedupedReversed.Count);
                         for (int i = dedupedReversed.Count - 1; i >= 0; i--) deduped.Add(dedupedReversed[i]);
                         malformed = emptyKeyNames.Where(n => !seen.Contains(n)).ToList();
                         duplicatesDropped = originalShortcuts.Count - deduped.Count - malformed.Count;
 
-                        var defaults = new PluginConfiguration().Shortcuts ?? new List<Shortcut>();
                         missing = defaults.Where(d => !seen.Contains(d.Name ?? string.Empty)).ToList();
                         deduped.AddRange(missing);
 
@@ -280,6 +282,17 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
         }
 
         /// <summary>
+        /// Captures the Arr Search switches, the Sonarr and Radarr instances and their configuration generation as
+        /// one snapshot. It runs inside the configuration write lock, so a save cannot land between reading the
+        /// configuration and stamping it with a generation.
+        /// </summary>
+        internal Services.ArrSearch.ArrSearchConfiguration CaptureArrSearchConfiguration()
+        {
+            lock (AnalyticsCredentialLock)
+                return Services.ArrSearch.ArrInstanceConfiguration.Capture(Configuration);
+        }
+
+        /// <summary>
         /// Saves the configuration <paramref name="build"/> makes from the stored one. <paramref name="build"/> runs
         /// inside the configuration write lock, the critical section every configuration write in the plugin goes
         /// through (a full save from the configuration page, the Media Tags tab's field patch, and the server's own
@@ -335,6 +348,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
 
                 if (!fullSave)
                 {
+                    Services.ArrSearch.ArrInstanceConfiguration.Invalidate();
                     base.UpdateConfiguration(configuration);
                     if (Configuration is PluginConfiguration written) saved?.Invoke(written);
                     return true;
@@ -395,6 +409,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
                     _logger.Warning($"Jellyfin Enhanced: Tag Styles not saved ({styleError}); keeping the current styles.");
                 }
 
+                Services.ArrSearch.ArrInstanceConfiguration.Invalidate();
                 base.UpdateConfiguration(configuration);
                 if (Configuration is PluginConfiguration normalised) saved?.Invoke(normalised);
             }
@@ -419,6 +434,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced
             {
                 Services.TagCacheService.Instance?.QueueServerModeTransition();
             }
+
+            // A tag type, native poster tags or the audio language sync may have
+            // been turned on (the idle cache comes back) or the last one off.
+            Services.TagCacheService.Instance?.OnAdminSettingsChanged();
 
             // The Logos switch, modes, region or maximum may have changed what cache entries carry.
             Services.TagCacheService.Instance?.OnLogoSettingsChanged();

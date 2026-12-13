@@ -3,7 +3,7 @@
  * JEAdmin.define({ key: spec }). A <div data-je-section="key"> placeholder in configPage.html is replaced by the rendered
  * fieldset. Markup keeps the ids and class names the legacy page code keys on (.checkboxContainer, .inputContainer,
  * .je-setting-description[data-desc-for], fieldset/.sectionTitle), so search, NEW badges and the overview keep working.
- * A field here owns its load and save: delete the matching lines from configPage.html when adding one.
+ * A field here owns its load and save: delete the matching lines from page/*.js when adding one.
  *
  * Section: { title, icon?, items: [item] }          (`fields` is accepted as an alias of `items`)
  * Item is one of:
@@ -15,7 +15,7 @@
  *            type 'select'                          options: [[value, label]]
  *            toConfig(uiValue, config) / fromConfig(configValue, config) override the default conversion
  *            perUser: users hold a personal copy (see ResetAllUsersSettings); shows a badge and an apply-to-all banner
- *            showIf: 'otherToggleId' | { id, equals }  hides this field while the condition is false
+ *            showIf: 'otherToggleId' | { id, equals } | { anyOf: [toggleIds] }  hides this field while the condition is false
  *   { type: 'note', html, tone?: 'info'|'warn' }     inline banner (trusted static markup)
  *   { type: 'html', html }                           raw markup, e.g. legacy widgets whose handlers bind by id
  *   { type: 'button', id, label, hint?, variant?: 'primary'|'danger' }   action button; handlers bind by id as before
@@ -34,7 +34,8 @@
     // A section with mirrorOf renders a linked copy of another section: same fields under suffixed ids, kept in step with the
     // originals (which keep the load/save), so a card can appear in a second tab without duplicate ids.
     const MIRROR = '--mirror';
-    const mirrorCond = (c) => (typeof c === 'string' ? c + MIRROR : Object.assign({}, c, { id: c.id + MIRROR }));
+    const mirrorCond = (c) => (typeof c === 'string' ? c + MIRROR
+        : c.anyOf ? Object.assign({}, c, { anyOf: c.anyOf.map((id) => id + MIRROR) }) : Object.assign({}, c, { id: c.id + MIRROR }));
     const mirrorItems = (src) => {
         const walk = (items) => items.map((i) => {
             const c = Object.assign({}, i);
@@ -80,30 +81,31 @@
 
     function descHtml(f) {
         return f.desc
-            ? `<div class="je-setting-description" data-desc-for="${f.id}"${attrs(f.descAttrs)}><div class="fieldDescription${f.descClass ? ' ' + f.descClass : ''}">${breakLines(f.desc)}</div></div>`
+            ? `<div class="je-setting-description" id="${f.id}-desc" data-desc-for="${f.id}"${attrs(f.descAttrs)}><div class="fieldDescription${f.descClass ? ' ' + f.descClass : ''}">${breakLines(f.desc)}</div></div>`
             : '';
     }
 
     function fieldHtml(f) {
         const desc = descHtml(f);
+        const by = f.desc ? ` aria-describedby="${f.id}-desc"` : '';
         if (f.type === 'toggle') {
-            return `<div class="checkboxContainer jea-row${f.main ? ' je-main-feature' : ''}${f.rowClass ? ' ' + f.rowClass : ''}"${attrs(f.rowAttrs)}><label class="jea-toggle"><input id="${f.id}" type="checkbox" class="jea-switch"${attrs(f.attrs)}/><span>${esc(f.label)}</span>${isPU(f) ? BADGE : ''}</label></div>${desc}`;
+            return `<div class="checkboxContainer jea-row${f.main ? ' je-main-feature' : ''}${f.rowClass ? ' ' + f.rowClass : ''}"${attrs(f.rowAttrs)}><label class="jea-toggle"><input id="${f.id}" type="checkbox" class="jea-switch"${by}${attrs(f.attrs)}/><span>${esc(f.label)}</span>${isPU(f) ? BADGE : ''}</label></div>${desc}`;
         }
         if (f.type === 'position') {
             // Same 2x2 corner picker as the Enhanced panel. A hidden <select> with the same id keeps load/save working.
-            const cells = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((p) => `<button type="button" class="jea-pos-cell" data-pos="${p}" title="${p.replace('-', ' ')}" aria-label="${p.replace('-', ' ')}"></button>`).join('');
-            return `<div class="checkboxContainer jea-row jea-pos-row${f.rowClass ? ' ' + f.rowClass : ''}"${attrs(f.rowAttrs)}><label class="jea-pos-label" for="${f.id}">${esc(f.label || 'Position')}</label><div class="jea-pos" role="group" aria-label="${esc(f.label || 'Position')}" data-for="${f.id}">${cells}</div><select id="${f.id}" name="${f.id}" hidden${attrs(f.attrs)}>${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>${desc}`;
+            const cells = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((p) => `<button type="button" class="jea-pos-cell" data-pos="${p}" title="${p.replace('-', ' ')}" aria-label="${p.replace('-', ' ')}" aria-pressed="false"></button>`).join('');
+            return `<div class="checkboxContainer jea-row jea-pos-row${f.rowClass ? ' ' + f.rowClass : ''}"${attrs(f.rowAttrs)}><label class="jea-pos-label" for="${f.id}">${esc(f.label || 'Position')}</label><div class="jea-pos" role="group" aria-label="${esc(f.label || 'Position')}"${by} data-for="${f.id}">${cells}</div><select id="${f.id}" name="${f.id}" hidden${attrs(f.attrs)}>${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>${desc}`;
         }
         const label = `<label class="inputLabel" for="${f.id}">${esc(f.label)}${isPU(f) ? BADGE : ''}</label>`;
         let ctl;
         if (f.type === 'select') {
-            ctl = `<select id="${f.id}" name="${f.id}" class="jea-input"${attrs(f.attrs)}>${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`;
+            ctl = `<select id="${f.id}" name="${f.id}" class="jea-input"${by}${attrs(f.attrs)}>${f.options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`;
         } else if (f.type === 'textarea') {
-            ctl = `<textarea id="${f.id}" name="${f.id}" class="jea-input"${attrs(f.attrs)} rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}"></textarea>`;
+            ctl = `<textarea id="${f.id}" name="${f.id}" class="jea-input"${by}${attrs(f.attrs)} rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}"></textarea>`;
         } else if (f.type === 'number') {
-            ctl = `<input id="${f.id}" name="${f.id}" type="number" class="jea-input"${attrs(f.attrs)} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} ${f.step !== undefined ? `step="${f.step}"` : ''} placeholder="${esc(f.placeholder || '')}"/>`;
+            ctl = `<input id="${f.id}" name="${f.id}" type="number" class="jea-input"${by}${attrs(f.attrs)} ${f.min !== undefined ? `min="${f.min}"` : ''} ${f.max !== undefined ? `max="${f.max}"` : ''} ${f.step !== undefined ? `step="${f.step}"` : ''} placeholder="${esc(f.placeholder || '')}"/>`;
         } else {
-            ctl = `<input id="${f.id}" name="${f.id}" type="${f.type === 'password' ? 'password' : 'text'}" class="jea-input"${attrs(f.attrs)} autocomplete="off" placeholder="${esc(f.placeholder || '')}"/>`;
+            ctl = `<input id="${f.id}" name="${f.id}" type="${f.type === 'password' ? 'password' : 'text'}" class="jea-input"${by}${attrs(f.attrs)} autocomplete="off" placeholder="${esc(f.placeholder || '')}"/>`;
         }
         const inline = f.type === 'number' || f.type === 'select';
         return `<div class="inputContainer jea-row${inline ? ' jea-inline' : ''}${f.rowClass ? ' ' + f.rowClass : ''}"${attrs(f.rowAttrs)}>${label}${ctl}</div>${desc}`;
@@ -138,6 +140,37 @@
         return `<fieldset class="jea-section${s.class ? ' ' + s.class : ''}"${s.id ? ` id="${s.id}"` : ''}${attrs(s.attrs)}><legend class="sectionTitle">${icon}${esc(s.title)}</legend><div class="configSection">${body}</div>${banner}</fieldset>`;
     }
 
+    // Blank or not a number gives the default; anything else is held to the field's min and max.
+    function clampNumber(raw, min, max, dflt) {
+        const n = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
+        if (!Number.isFinite(n)) return dflt;
+        return Math.min(max !== undefined && max !== '' ? Number(max) : Infinity, Math.max(min !== undefined && min !== '' ? Number(min) : -Infinity, n));
+    }
+    // Every number box on the page (schema or manual) flags a value outside its min/max while typing and is put back
+    // in range when it is committed, so what it shows is what gets saved.
+    function rangeText(el) {
+        if (el.min !== '' && el.max !== '') return `Allowed: ${el.min} to ${el.max}`;
+        return el.min !== '' ? `Minimum: ${el.min}` : `Maximum: ${el.max}`;
+    }
+    function checkNumber(el, commit) {
+        if (el.min === '' && el.max === '') return;
+        const bad = el.validity && el.validity.badInput;
+        if (commit && el.value !== '') el.value = clampNumber(el.value, el.min, el.max, el.value);
+        else if (commit && bad) el.value = '';
+        const invalid = bad && !commit ? true : (el.value !== '' && clampNumber(el.value, el.min, el.max, NaN) !== Number(el.value));
+        el.classList.toggle('jea-invalid', invalid);
+        if (invalid) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+        const anchor = el.closest('.jea-row') || el;
+        let hint = anchor.nextElementSibling && anchor.nextElementSibling.classList.contains('jea-num-hint') ? anchor.nextElementSibling : null;
+        if (invalid && !hint) {
+            hint = document.createElement('div');
+            hint.className = 'jea-num-hint';
+            hint.setAttribute('role', 'status');
+            anchor.insertAdjacentElement('afterend', hint);
+        }
+        if (hint) { hint.textContent = rangeText(el); hint.hidden = !invalid; }
+    }
+
     const read = (f) => { const el = document.getElementById(f.id); return el ? (f.type === 'toggle' ? el.checked : el.value) : undefined; };
     const base = {};
 
@@ -156,12 +189,16 @@
             const on = !el ? true : (w.dataset.jeaEquals !== undefined ? el.value === w.dataset.jeaEquals : (el.type === 'checkbox' ? el.checked : !!el.value));
             w.classList.toggle('jea-dep-hidden', !on || !!(el && el.closest('.jea-dep-hidden')));
         });
+        // One controller's condition. A controller that is itself hidden counts as off, so a field depending on it hides with it.
+        const condOn = (cond) => {
+            const el = document.getElementById(cond.id);
+            return !el ? true : (cond.equals !== undefined ? el.value === String(cond.equals) : (el.type === 'checkbox' ? el.checked : !!el.value)) && !el.closest('.jea-dep-hidden');
+        };
         all().forEach((f) => {
             if (!f.showIf) return;
             const cond = typeof f.showIf === 'string' ? { id: f.showIf } : f.showIf;
-            const el = document.getElementById(cond.id);
-            // A controller that is itself hidden counts as off, so a field depending on it hides with it.
-            const on = !el ? true : (cond.equals !== undefined ? el.value === String(cond.equals) : (el.type === 'checkbox' ? el.checked : !!el.value)) && !el.closest('.jea-dep-hidden');
+            // anyOf: shown while any of these toggles is on (and shown).
+            const on = cond.anyOf ? cond.anyOf.some((id) => condOn({ id })) : condOn(cond);
             const ctl = document.getElementById(f.id);
             const row = ctl && ctl.closest('.jea-row');
             if (row) row.classList.toggle('jea-dep-hidden', !on);
@@ -174,7 +211,11 @@
     function syncPos() {
         document.querySelectorAll('.jea-pos').forEach((g) => {
             const sel = document.getElementById(g.dataset.for);
-            g.querySelectorAll('.jea-pos-cell').forEach((c) => c.classList.toggle('on', !!sel && sel.value === c.dataset.pos));
+            g.querySelectorAll('.jea-pos-cell').forEach((c) => {
+                const on = !!sel && sel.value === c.dataset.pos;
+                c.classList.toggle('on', on);
+                c.setAttribute('aria-pressed', String(on));
+            });
         });
     }
 
@@ -232,7 +273,11 @@
     let analyticsProps = null;
     function applyAnalytics() {
         if (!analyticsProps) return;
-        all().filter((f) => f.id && analyticsProps.has(propOf(f))).forEach((f) => {
+        // A linked copy has a suffixed id and no prop of its own, so it is matched by its original's property.
+        const fields = all();
+        const byId = new Map(fields.map((f) => [f.id, f]));
+        const original = (f) => byId.get(f.id.replace(MIRROR, '')) || f;
+        fields.filter((f) => f.id && analyticsProps.has(propOf(original(f)))).forEach((f) => {
             const el = document.getElementById(f.id);
             const lbl = el && (el.closest('label') || document.querySelector(`label[for="${f.id}"]`));
             if (lbl && !lbl.querySelector('.jea-analytics')) lbl.insertAdjacentHTML('beforeend', ANALYTICS_BADGE);
@@ -299,9 +344,11 @@
         toggle.innerHTML = '<i class="material-icons" aria-hidden="true">menu</i><span class="jea-nav-current"></span>';
         const main = document.createElement('div');
         main.className = 'jea-main';
-        const ver = (document.querySelector('script[plugin="Jellyfin Enhanced"]') || {}).getAttribute && document.querySelector('script[plugin="Jellyfin Enhanced"]').getAttribute('version');
+        // The page's cache key is the running build's; the script tag may be from before an update.
+        const tag = document.querySelector('script[plugin="Jellyfin Enhanced"]');
+        const ver = window.jeCssVersion || (tag && tag.getAttribute('version'));
         const title = header.querySelector('h2.sectionTitle');
-        if (ver && title && !title.querySelector('.jea-ver')) {
+        if (ver && ver.includes('.') && title && !title.querySelector('.jea-ver')) {
             const chip = document.createElement('span');
             chip.className = 'jea-ver';
             chip.textContent = 'v' + ver.split('-')[0];
@@ -361,7 +408,7 @@
         };
         backdrop.addEventListener('click', () => setOpen(false));
         head.querySelector('.jea-drawer-close').addEventListener('click', () => setOpen(false));
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && nav.classList.contains('jea-open')) setOpen(false); });
+        onDocument('keydown', (e) => { if (e.key === 'Escape' && nav.classList.contains('jea-open')) setOpen(false); });
         // Leaving the phone layout (rotate, resize) must not leave the page locked.
         window.addEventListener('resize', () => { if (window.innerWidth > 900 && nav.classList.contains('jea-open')) setOpen(false); });
 
@@ -558,7 +605,20 @@
         form.querySelectorAll('.jellyfin-tab-content.active').forEach((t) => layoutTab(t, true));
     }
 
+    // A listener on document outlives its copy of the settings page, and jellyfin-web may hold several copies. It acts
+    // only while the copy that added it is the live one, so one click is never handled once per visit.
+    function onDocument(type, listener, capture) {
+        const copy = document.getElementById('JellyfinEnhancedPage');
+        document.addEventListener(type, (e) => { if (!copy || (copy.isConnected && !copy.jeParked)) listener(e); }, !!capture);
+    }
+
     window.JEAdmin = {
+        onDocument,
+        // The label of the field that edits a configuration property.
+        labelOf: (prop) => (all().find((f) => f.label && propOf(f) === prop) || {}).label,
+        // The id of that field's control, and the title of a card.
+        idOf: (prop) => (all().find((f) => f.id && propOf(f) === prop) || {}).id,
+        sectionTitle,
         sections,
         mountShell,
         alert: alertBox,
@@ -585,7 +645,7 @@
             });
             while (pendingInits.length) pendingInits.shift()(document);
             if (opts && opts.shell === false) return;
-            document.addEventListener('click', (e) => {
+            onDocument('click', (e) => {
                 const c = e.target.closest && e.target.closest('.jea-pos-cell');
                 if (!c) return;
                 const sel = document.getElementById(c.parentElement.dataset.for);
@@ -594,6 +654,10 @@
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
                 syncPos();
             });
+            // Capture phase, so the value is corrected before the autosave's own change handler reads the form.
+            const numberEvent = (commit) => (e) => { if (e.target && e.target.type === 'number' && e.target.closest('#JellyfinEnhancedPage')) checkNumber(e.target, commit); };
+            onDocument('input', numberEvent(false), true);
+            onDocument('change', numberEvent(true), true);
             mountShell();
             wireMirrors();
             initMasonry();
@@ -632,7 +696,7 @@
                 if (!el) return;
                 let v;
                 if (f.type === 'toggle') v = el.checked;
-                else if (f.type === 'number') v = el.value === '' ? (f.default !== undefined ? f.default : 0) : Number(el.value);
+                else if (f.type === 'number') v = clampNumber(el.value, f.min, f.max, f.default !== undefined ? f.default : 0);
                 else v = el.value || (f.default !== undefined ? f.default : '');
                 config[f.prop] = f.toConfig ? f.toConfig(v, config) : v;
             });

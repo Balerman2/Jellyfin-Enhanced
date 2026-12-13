@@ -5,8 +5,8 @@
     'use strict';
 
     JE.internals = JE.internals || {};
-    // Shared state is seeded by more-info-modal-data.js, which plugin.js loads
-    // first in this group.
+    // Shared state is seeded by more-info-modal-data.js, which loads with the
+    // seerr group, before this one (seerr-more-info).
     const internal = JE.internals.moreInfoModal;
     const state = internal.state;
     const logPrefix = '🪼 Jellyfin Enhanced: Jellyseerr More Info:';
@@ -27,7 +27,7 @@ function buildSingle4kButton(data) {
         button.disabled = true;
         button.innerHTML = `<span>${JE.t('jellyseerr_btn_requesting')}</span><span class="jellyseerr-button-spinner"></span>`;
         try {
-            await JE.jellyseerrAPI.requestMedia(data.id, 'movie', { is4k: true }, false, data);
+            await JE.jellyseerrAPI.requestMedia(data.id, 'movie', {}, true, data);
             mountRequestedChip(data, 'movie', true);
         } catch (error) {
             // Quota errors get a themed dialog; restore button to idle.
@@ -70,7 +70,7 @@ function buildMovieActions(data, actionMount, chipMount, show4kOption) {
         const arrowButton = document.createElement('button');
         arrowButton.className = 'jellyseerr-split-arrow';
         arrowButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12.53 16.28a.75.75 0 01-1.06 0l-7.5-7.5a.75.75 0 011.06-1.06L12 14.69l6.97-6.97a.75.75 0 111.06 1.06l-7.5 7.5z" clip-rule="evenodd" /></svg>';
-        arrowButton.title = 'Request in 4K';
+        arrowButton.title = JE.t('jellyseerr_btn_request_4k');
         arrowButton.dataset.tmdbId = data.id;
         arrowButton.dataset.toggle4k = 'true';
 
@@ -132,19 +132,19 @@ function buildMovieActions(data, actionMount, chipMount, show4kOption) {
 
         const moviePopupDs4k = JE.seerrStatus.resolve4kDisplayStatus(data.mediaInfo);
         if (moviePopupDs4k === DisplayStatus.AVAILABLE) {
-            option.textContent = 'Request in 4K';
+            option.textContent = `4K ${JE.t('jellyseerr_btn_available')}`;
             option.disabled = true;
             option.classList.add('je-4k-available');
         } else if (moviePopupDs4k === DisplayStatus.PENDING || moviePopupDs4k === DisplayStatus.REQUESTED || moviePopupDs4k === DisplayStatus.PROCESSING) {
-            option.textContent = 'Request in 4K';
+            option.textContent = `4K ${moviePopupDs4k === DisplayStatus.PROCESSING ? JE.t('jellyseerr_btn_processing') : JE.t('jellyseerr_btn_requested')}`;
             option.disabled = true;
             option.classList.add(moviePopupDs4k === DisplayStatus.PROCESSING ? 'je-4k-processing' : 'je-4k-pending');
         } else if (moviePopupDs4k === DisplayStatus.BLOCKED) {
-            option.textContent = 'Request in 4K';
+            option.textContent = JE.t('jellyseerr_btn_blocklisted');
             option.disabled = true;
             option.classList.add('je-4k-blocklisted');
         } else {
-            option.textContent = 'Request in 4K';
+            option.textContent = JE.t('jellyseerr_btn_request_4k');
             option.classList.add('je-4k-request');
             option.addEventListener('click', async (ev) => {
                 ev.preventDefault();
@@ -157,7 +157,7 @@ function buildMovieActions(data, actionMount, chipMount, show4kOption) {
                 option.disabled = true;
                 option.textContent = JE.t('jellyseerr_btn_requesting');
                 try {
-                    const response = await JE.jellyseerrAPI.requestMedia(data.id, 'movie', { is4k: true }, false, data);
+                    const response = await JE.jellyseerrAPI.requestMedia(data.id, 'movie', {}, true, data);
                     mountRequestedChip(data, 'movie', true, response);
                     close4k();
                 } catch (error) {
@@ -165,7 +165,7 @@ function buildMovieActions(data, actionMount, chipMount, show4kOption) {
                     if (JE.jellyseerrUI?.isQuotaError?.(error)) {
                         await JE.jellyseerrUI.showQuotaErrorDialog(error, 'movie');
                         option.disabled = false;
-                        option.textContent = 'Request in 4K';
+                        option.textContent = JE.t('jellyseerr_btn_request_4k');
                         return;
                     }
                     option.disabled = false;
@@ -363,6 +363,8 @@ function drawActions(data, mediaType) {
     if (requestedByMount) requestedByMount.innerHTML = '';
 
     const myToken = ++_renderActionsToken;
+    // This render replaces the last one's actions: cancel its season check.
+    state.currentModal._abortSeasonCheck?.();
     renderRequestedBy(requestedByMount, data.mediaInfo);
     JE.internals.spoilerGuard?.appendSeerrToggle?.(secondaryMount, data, mediaType);
 
@@ -483,8 +485,14 @@ function drawActions(data, mediaType) {
                 maybeRenderMoreInfoQuotaChip(actionMount, 'tv');
                 return;
             }
-            internal.checkForUnrequestedSeasons(data).then(hasUnrequestedSeasons => {
-                if (myToken !== _renderActionsToken) return;
+            // Cancelled by the next render or when the modal closes (dismissed,
+            // replaced, or another account signed in), so it never starts
+            // Seerr's request list for actions no one will see.
+            const seasonCheck = new AbortController();
+            state.currentModal._abortSeasonCheck = () => seasonCheck.abort();
+            if (state.currentModal._isClosing) seasonCheck.abort();
+            internal.checkForUnrequestedSeasons(data, seasonCheck.signal).then(hasUnrequestedSeasons => {
+                if (myToken !== _renderActionsToken || seasonCheck.signal.aborted) return;
                 if (hasUnrequestedSeasons && actionMount) {
                     const requestMoreButton = internal.buildTvRequestMoreButton(data, show4kTv, canRequest4k);
                     if (requestMoreButton) actionMount.appendChild(requestMoreButton);

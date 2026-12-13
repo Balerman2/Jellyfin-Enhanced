@@ -122,10 +122,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             bool Poster,
             bool Backdrop,
             bool SeasonPoster,
+            bool EpisodeStill,
             string Placeholder)
         {
             // The title-bearing block in ApplyStripping runs on the same condition.
-            public bool Auxiliary => ReplaceTitle || Overview;
+            public bool Auxiliary => ReplaceTitle;
         }
 
         // Tokens are "tmdb:{id}", "tvdb:{id}", "shoko:{id}" and "jf:{guid}", which covers
@@ -170,7 +171,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
 
         internal sealed record GuardedMovie(Guid Id, bool Direct);
 
-        internal sealed record GuardScope(PluginConfiguration Config, UserSpoilerBlur State, GuardIndex Index, Guid UserId, bool GuardedFollowUp, List<Guid> FollowUpItems);
+        // Users reads the caller once for the whole scope (one response, or one set of
+        // rows), however many guarded movies or series it checks, or once for the whole
+        // request when the controller passes its own; never kept beyond the request.
+        internal sealed record GuardScope(PluginConfiguration Config, UserSpoilerBlur State, GuardIndex Index, Guid UserId, bool GuardedFollowUp, List<Guid> FollowUpItems, UserLookupMemo Users);
 
         // Why a title is protected. Inherited means only through a collection, so
         // the guard can't be switched off from the title itself.
@@ -222,10 +226,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             /// <param name="shokoSeriesId">The Shoko series id, when known.</param>
             /// <param name="itemEpisodeId">The episode's library item, when known.</param>
             /// <param name="episodeTvdbId">The episode's own TVDB id, when known.</param>
+            /// <param name="itemSeriesId">The series' library item, when known.</param>
             /// <returns>True when the title must not be shown.</returns>
-            public bool HidesEpisodeTitle(string? tmdbId, string? tvdbId, string? shokoSeriesId, Guid? itemEpisodeId, string? episodeTvdbId)
+            public bool HidesEpisodeTitle(string? tmdbId, string? tvdbId, string? shokoSeriesId, Guid? itemEpisodeId, string? episodeTvdbId, Guid? itemSeriesId = null)
                 => BuildPolicy(_scope, true).ReplaceTitle
-                    && IsHidden(tmdbId, tvdbId, shokoSeriesId, itemEpisodeId, episodeTvdbId, reveal => reveal.Title);
+                    && IsHidden(tmdbId, tvdbId, shokoSeriesId, itemEpisodeId, episodeTvdbId, reveal => reveal.Title, itemSeriesId);
 
             /// <summary>Whether an episode's description is hidden from this caller.</summary>
             /// <param name="tmdbId">The series' TMDB id, when known.</param>
@@ -238,9 +243,10 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 => BuildPolicy(_scope, true).SeasonOverview
                     && IsHidden(tmdbId, tvdbId, shokoSeriesId, itemEpisodeId, episodeTvdbId, reveal => reveal.Overview);
 
-            private bool IsHidden(string? tmdbId, string? tvdbId, string? shokoSeriesId, Guid? itemEpisodeId, string? episodeTvdbId, Func<SpoilerFieldStripFilter.CategoryReveal, bool> revealed)
+            private bool IsHidden(string? tmdbId, string? tvdbId, string? shokoSeriesId, Guid? itemEpisodeId, string? episodeTvdbId,
+                Func<SpoilerFieldStripFilter.CategoryReveal, bool> revealed, Guid? itemSeriesId = null)
             {
-                var match = _owner.MatchTokens(_scope, true, tmdbId, RowTokens(tvdbId, shokoSeriesId, null));
+                var match = _owner.MatchTokens(_scope, true, tmdbId, RowTokens(tvdbId, shokoSeriesId, itemSeriesId?.ToString()));
                 if (match == null) return false;
 
                 var progress = _progress.GetOrAdd(string.Join(',', match.ItemIds), _ => _owner.LoadProgress(_scope, match.ItemIds));
@@ -270,10 +276,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         /// <param name="apiPath">The Seerr path, with any query string.</param>
         /// <param name="jellyfinUserId">The authenticated caller.</param>
         /// <param name="httpContext">The current request.</param>
+        /// <param name="users">The request's user lookups, so the caller is read once per request; null reads it once for this call.</param>
         /// <returns>The body to send, the same string when nothing applies.</returns>
-        public string RedactSeerr(string json, string apiPath, string? jellyfinUserId, HttpContext httpContext)
+        public string RedactSeerr(string json, string apiPath, string? jellyfinUserId, HttpContext httpContext, UserLookupMemo? users = null)
         {
-            var scope = LoadScope(jellyfinUserId, httpContext);
+            var scope = LoadScope(jellyfinUserId, httpContext, users);
             if (scope == null || string.IsNullOrEmpty(json)) return json;
 
             var path = apiPath.Split('?', 2)[0];
@@ -304,11 +311,12 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         /// <param name="jellyfinUserId">The authenticated caller.</param>
         /// <param name="httpContext">The current request.</param>
         /// <param name="redacted">The body to send when this returns true.</param>
+        /// <param name="users">The request's user lookups, so the caller is read once per request; null reads it once for this call.</param>
         /// <returns>True when the title is protected and the body was changed.</returns>
-        public bool TryRedactTmdb(string json, string apiPath, string? jellyfinUserId, HttpContext httpContext, out string redacted)
+        public bool TryRedactTmdb(string json, string apiPath, string? jellyfinUserId, HttpContext httpContext, out string redacted, UserLookupMemo? users = null)
         {
             redacted = json;
-            var scope = LoadScope(jellyfinUserId, httpContext);
+            var scope = LoadScope(jellyfinUserId, httpContext, users);
             if (scope == null || string.IsNullOrEmpty(json)) return false;
 
             var path = apiPath.TrimStart('/');
@@ -339,10 +347,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         /// <param name="tmdbId">The TMDB id.</param>
         /// <param name="jellyfinUserId">The authenticated caller.</param>
         /// <param name="httpContext">The current request.</param>
+        /// <param name="users">The request's user lookups, so the caller is read once per request; null reads it once for this call.</param>
         /// <returns>True when ratings for the title must not be shown.</returns>
-        public bool HidesRatings(string mediaType, string tmdbId, string? jellyfinUserId, HttpContext httpContext)
+        public bool HidesRatings(string mediaType, string tmdbId, string? jellyfinUserId, HttpContext httpContext, UserLookupMemo? users = null)
         {
-            var scope = LoadScope(jellyfinUserId, httpContext);
+            var scope = LoadScope(jellyfinUserId, httpContext, users);
             if (scope == null) return false;
             var isSeries = mediaType == "tv";
             return BuildPolicy(scope, isSeries).Ratings && Match(scope, isSeries, tmdbId, null, null) != null;
@@ -354,16 +363,17 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
         /// </summary>
         /// <param name="jellyfinUserId">The authenticated caller.</param>
         /// <param name="httpContext">The current request.</param>
+        /// <param name="users">The request's user lookups, so the caller is read once per request; null reads it once for this call.</param>
         /// <returns>The guards, or null when Spoiler Guard doesn't apply to this caller.</returns>
-        public GuardedRows? LoadRows(string? jellyfinUserId, HttpContext httpContext)
+        public GuardedRows? LoadRows(string? jellyfinUserId, HttpContext httpContext, UserLookupMemo? users = null)
         {
-            var scope = LoadScope(jellyfinUserId, httpContext);
+            var scope = LoadScope(jellyfinUserId, httpContext, users);
             return scope == null ? null : new GuardedRows(this, scope);
         }
 
         // Null when Spoiler Guard can't apply to this caller, the path nearly every
         // request takes: no body parsing and no library lookups.
-        private GuardScope? LoadScope(string? jellyfinUserId, HttpContext httpContext)
+        private GuardScope? LoadScope(string? jellyfinUserId, HttpContext httpContext, UserLookupMemo? users)
         {
             var config = JellyfinEnhanced.Instance?.Configuration;
             if (config?.SpoilerBlurEnabled != true) return null;
@@ -377,7 +387,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             }
 
             var followUp = httpContext.Request.Headers.TryGetValue(GuardedFollowUpHeader, out var named);
-            return new GuardScope(config, state, GetIndex(userId, state), userId, followUp, ParseItems(named.ToString()));
+            return new GuardScope(config, state, GetIndex(userId, state), userId, followUp, ParseItems(named.ToString()), users ?? new UserLookupMemo(_userManager));
         }
 
         private static List<Guid> ParseItems(string header)
@@ -597,7 +607,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 if (!scope.Index.Movies.TryGetValue(token, out var movies)) continue;
                 foreach (var movie in movies)
                 {
-                    if (IsPlayed(scope.UserId, movie.Id)) continue;
+                    if (IsPlayed(scope, movie.Id)) continue;
                     if (!ids.Contains(movie.Id)) ids.Add(movie.Id);
                     direct |= movie.Direct;
                 }
@@ -606,11 +616,11 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             return ids.Count > 0 ? new GuardMatch(ids, !direct) : null;
         }
 
-        private bool IsPlayed(Guid userId, Guid itemId)
+        private bool IsPlayed(GuardScope scope, Guid itemId)
         {
             try
             {
-                var user = _userManager.GetUserById(userId);
+                var user = scope.Users.Get(scope.UserId);
                 var item = _libraryManager.GetItemById(itemId);
                 if (user == null || item == null) return false;
                 return _userDataManager.GetUserData(user, item)?.Played == true;
@@ -649,7 +659,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             if (seriesIds.Count == 0) return progress;
             try
             {
-                var user = _userManager.GetUserById(scope.UserId);
+                var user = scope.Users.Get(scope.UserId);
                 if (user == null) return progress;
                 foreach (var seriesId in seriesIds)
                 {
@@ -718,6 +728,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 Poster: !isSeries && !cfg.SpoilerKeepMoviePosters,
                 Backdrop: !isSeries && cfg.SpoilerBlurArtwork,
                 SeasonPoster: SpoilerFieldStripFilter.ShouldStrip(!cfg.SpoilerKeepSeasonPosters, prefs?.HideSeasonPosters),
+                EpisodeStill: !cfg.SpoilerKeepEpisodeThumbnails,
                 Placeholder: SpoilerFieldStripFilter.SanitizePlaceholder(cfg.SpoilerOverviewPlaceholder));
         }
 
@@ -1075,9 +1086,9 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
                 episode.Remove(keys.VoteCount);
             }
 
-            // As in ApplyStripping: the cast setting decides who is listed, and title or
-            // description protection only clears the names of the characters they play.
-            var titleBearing = (policy.ReplaceTitle && !reveal.Title) || (policy.SeasonOverview && !reveal.Overview);
+            // As in ApplyStripping: the cast setting decides who is listed, and title
+            // protection only clears the names of the characters they play.
+            var titleBearing = policy.ReplaceTitle && !reveal.Title;
             if (policy.Cast)
             {
                 episode.Remove(keys.GuestStars);
@@ -1091,7 +1102,7 @@ namespace Jellyfin.Plugin.JellyfinEnhanced.Services
             }
 
             if (policy.CastAll) episode.Remove("crew");
-            episode.Remove(keys.Still);
+            if (policy.EpisodeStill) episode.Remove(keys.Still);
         }
 
         private static int ParseNumber(string digits) => int.Parse(digits, System.Globalization.CultureInfo.InvariantCulture);

@@ -70,7 +70,7 @@ Enter your connection details in JE to enable Seerr features.
 3. Enter **Seerr URL(s) (One per line)** and **Seerr API Key**. The configuration help points to Seerr's **Settings** → **General Settings** → **API Key** for the key.
 4. Press **Test** beside the Seerr key.
 5. Leave **Show Seerr Results in Search** enabled if you want search integration. Add a **TMDB API Key** for the features that need it.
-6. Press **Save Settings**, then verify user access with [Permission Audit](permission-audit.md).
+6. Press **Apply**, then verify user access with [Permission Audit](permission-audit.md).
 
 ![Seerr connection setup and successful test](../images/admin/seerr.webp)
 
@@ -102,8 +102,8 @@ Let JE create missing Seerr accounts automatically, or import users when you cho
 
 **How to use:**
 
-1. For automatic import, enable **Auto import Jellyfin users to Seerr** and save.
-2. For an immediate import, press **Import Users Now**. This saves the current configuration and imports unblocked users.
+1. For automatic import, enable **Auto import Jellyfin users to Seerr** and click **Apply**.
+2. For an immediate import, press **Import Users Now**. Apply or discard anything waiting for **Apply** first; it then imports unblocked users.
 3. Read the imported/total counts and any returned errors. Reaching Seerr does not mean every account was imported.
 
 ![Seerr user import controls and blocked user selection](../images/admin/seerr-users.webp)
@@ -232,11 +232,11 @@ Let users report media problems from Jellyfin detail pages.
 
 !!! note "Issue permissions"
 
-    Reporting needs a linked account and creation permission. Viewing existing reports and the count needs viewing permission. Manage issue status and conversations in Seerr.
+    Reporting needs a linked account and creation permission. Viewing existing reports and the count needs viewing permission. Commenting needs viewing permission, and the comment box shows only to the reporter (with creation permission) or someone who manages issues. Only Jellyfin administrators close or reopen issues.
 
 ??? note "Details"
 
-    Both the modal and indicator fetch at most 50 global issue entries and filter them by title, so older matching reports can be absent. The modal shows existing reports/comments and submits new reports.
+    Both the modal and indicator fetch at most 50 global issue entries and filter them by title, so older matching reports can be absent. The modal shows existing reports/comments, posts comments, lets administrators close or reopen them, and submits new reports.
 
 ### Streaming providers
 
@@ -591,6 +591,6 @@ Use these controls to investigate stale status or permissions.
 
 ??? info "How it works"
 
-    Both TTL inputs have a minimum of 1 minute and no HTML maximum. Disabling the cache increases upstream calls; it does not clear every browser cache.
+    Both TTL inputs have a minimum of 1 minute and no HTML maximum. The response cache also holds at most 256 MB of responses; past that the oldest go first and are fetched from Seerr again when next needed, so a long TTL cannot grow it without limit. Disabling the cache increases upstream calls; it does not clear every browser cache. With the cache on, account lookups that miss the cache together share one read of Seerr's user list instead of each reading it: JE sends a read 25 ms after the first lookup asks, and lookups that start while a read is on its way share one new read, sent when that read ends (after one second at most). A lookup that started before a save or a user import does not cache its answer.
 
     Saving JE configuration clears its Seerr server caches. [Permission Audit](permission-audit.md) bypasses user lookup caching independently. A refresh control does not guarantee every cached layer has been cleared.

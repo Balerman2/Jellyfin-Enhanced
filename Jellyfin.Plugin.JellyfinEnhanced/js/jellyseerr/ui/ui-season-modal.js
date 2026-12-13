@@ -10,6 +10,8 @@
     const internal = JE.internals.jellyseerrUi;
     const logPrefix = '🪼 Jellyfin Enhanced: Seerr UI:';
     const escapeHtml = JE.escapeHtml;
+    const MEDIA_STATUS = JE.seerrStatus.MEDIA;
+    const REQUEST_STATUS = JE.seerrStatus.REQUEST;
     let refreshModalInterval = null;
 
     /**
@@ -46,6 +48,8 @@
 
         // Uncached, as in More Info, so the requests that follow carry a current verdict.
         const tvDetails = await fetchTvShowDetails(tmdbId, { skipCache: true });
+        // The override rules need the title's keywords, which search results lack but the details carry.
+        const ruleMedia = () => (searchResultItem ? { ...searchResultItem, keywords: tvDetails?.jeRuleKeywords || tvDetails?.keywords } : null);
         if (!tvDetails?.seasons) {
             JE.toast(JE.t('jellyseerr_toast_no_season_info'), 4000);
             return;
@@ -94,6 +98,7 @@
             || 'Unknown Show';
 
         const showAdvanced = JE.jellyseerrAPI.shouldShowAdvanced();
+        const isAnime = JE.jellyseerrModal.isAnimeMedia?.(tvDetails) === true;
 
         // No TVDB id on TMDB (common for anime): Seerr can't hand the show to
         // Sonarr, and its own web UI asks the user to pick a match (#653).
@@ -111,7 +116,7 @@
         // Show season selection UI with Select All checkbox header
         const bodyHtml = `${JE.jellyseerrModal.autoApproveNoticeHTML('tv', is4k)}${needsTvdbMatch ? buildTvdbMatchHTML() : ''}<div class="jellyseerr-season-list">
             ${partialRequestsEnabled && !singleSeasonOnly ? '<div class="jellyseerr-season-header-row"><input type="checkbox" class="jellyseerr-season-checkbox" id="jellyseerr-select-all-seasons"><label class="jellyseerr-season-header-label" for="jellyseerr-select-all-seasons">' + JE.t('jellyseerr_select_all_seasons') + '</label><div></div><div></div></div>' : ''}
-        </div>${showAdvanced ? createAdvancedOptionsHTML('tv', { showUser: JE.helpers?.isAdmin?.() }) : ''}`;
+        </div>${showAdvanced ? createAdvancedOptionsHTML('tv', { showUser: JE.jellyseerrAPI.canSetRequestUser?.(), isAnime }) : ''}`;
         const modalInstance = create({
             title: is4k ? `${JE.t('jellyseerr_modal_title')} - 4K` : JE.t('jellyseerr_modal_title'),
             subtitle: resolvedShowTitle,
@@ -159,14 +164,14 @@
                 try {
                     if (partialRequestsEnabled) {
                         // Partial requests enabled: request selected seasons (exclude the Select All checkbox)
-                        const selectedSeasons = Array.from(modalEl.querySelectorAll('.jellyseerr-season-item .jellyseerr-season-checkbox:checked')).map(cb => parseInt(cb.dataset.seasonNumber));
+                        const selectedSeasons = Array.from(modalEl.querySelectorAll('.jellyseerr-season-item .jellyseerr-season-checkbox:checked:not(:disabled)')).map(cb => parseInt(cb.dataset.seasonNumber));
                         if (selectedSeasons.length === 0) {
                             JE.toast(JE.t('jellyseerr_modal_toast_select_season'), 3000);
                             requestBtn.disabled = false;
                             requestBtn.textContent = is4k ? (JE.t('jellyseerr_btn_request_4k') || 'Request in 4K') : JE.t('jellyseerr_modal_request_selected');
                             return;
                         }
-                        await requestTvSeasons(tmdbId, selectedSeasons, settings, searchResultItem, is4k, manualTvdbId);
+                        await requestTvSeasons(tmdbId, selectedSeasons, settings, ruleMedia(), is4k, manualTvdbId);
                         JE.toast(JE.t('jellyseerr_modal_toast_request_success', { count: selectedSeasons.length, title: resolvedShowTitle }), 4000);
                     } else {
                         // Partial requests disabled: request all non-special seasons to avoid locking specials
@@ -175,9 +180,9 @@
                             .filter(seasonNumber => Number.isFinite(seasonNumber) && seasonNumber > 0);
 
                         if (allSeasons.length > 0) {
-                            await requestTvSeasons(tmdbId, allSeasons, settings, searchResultItem, is4k, manualTvdbId);
+                            await requestTvSeasons(tmdbId, allSeasons, settings, ruleMedia(), is4k, manualTvdbId);
                         } else {
-                            await requestMedia(tmdbId, 'tv', settings, is4k, searchResultItem, manualTvdbId);
+                            await requestMedia(tmdbId, 'tv', settings, is4k, ruleMedia(), manualTvdbId);
                         }
 
                         JE.toast(JE.t('jellyseerr_modal_toast_request_success', { count: 'all', title: resolvedShowTitle }), 4000);
@@ -296,6 +301,13 @@
             });
         }
 
+        // A TV remote's OK is Enter, which does not tick a checkbox by itself.
+        seasonList.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' || !e.target.classList.contains('jellyseerr-season-checkbox')) return;
+            e.preventDefault();
+            if (!e.repeat) e.target.click();
+        });
+
         // Single-season mode: ticking a season unticks the others
         if (singleSeasonOnly) {
             seasonList.addEventListener('change', (e) => {
@@ -360,7 +372,7 @@
         if (showAdvanced) {
             try {
                 const data = await fetchAdvancedRequestData('tv');
-                populateAdvancedOptions(modalInstance.modalElement, data, 'tv', is4k);
+                populateAdvancedOptions(modalInstance.modalElement, data, 'tv', is4k, null, { isAnime });
             } catch (error) {
                 console.error(`${logPrefix} Failed to load TV advanced options:`, error);
                 JE.toast(JE.t('jellyseerr_err_load_server_options'), 3000);
@@ -480,7 +492,18 @@
         tvDetails.mediaInfo?.requests?.forEach(r => {
             const requestIs4k = !!r?.is4k;
             if (requestIs4k !== !!is4kMode) return;
-            r.seasons?.forEach(sr => { seasonStatusMap[sr.seasonNumber] = sr.status; });
+            // A season request carries Seerr's request status (pending, approved, declined, failed,
+            // completed), which is not the media status this map holds. A declined or completed request
+            // changes nothing (Seerr skips both too), and a season already known as more than "unknown"
+            // keeps its own status. Seerr decides by the request's own status.
+            if (r.status === REQUEST_STATUS.DECLINED || r.status === REQUEST_STATUS.COMPLETED) return;
+            r.seasons?.forEach(sr => {
+                const known = seasonStatusMap[sr.seasonNumber];
+                if (known !== undefined && known !== MEDIA_STATUS.UNKNOWN && known !== MEDIA_STATUS.DELETED) return;
+                const requestStatus = r.status ?? sr.status;
+                if (requestStatus === REQUEST_STATUS.PENDING) seasonStatusMap[sr.seasonNumber] = MEDIA_STATUS.PENDING;
+                else if (requestStatus === REQUEST_STATUS.APPROVED || requestStatus === REQUEST_STATUS.FAILED) seasonStatusMap[sr.seasonNumber] = MEDIA_STATUS.PROCESSING;
+            });
         });
 
         // Filter out seasons with no episodes, and hide Season 0 (Specials) unless enabled in Seerr
@@ -518,10 +541,6 @@
             const { labelKey, cssClass: statusClass } = JE.seerrStatus.getDisplayInfo(effectiveApiStatus, hasSeasonDownloads);
             const statusText = JE.t(labelKey);
 
-            // Update the content but preserve the checkbox state if it exists
-            const existingCheckbox = seasonItem.querySelector('.jellyseerr-season-checkbox');
-            const isChecked = existingCheckbox ? existingCheckbox.checked : false;
-
             // Disable checkbox if partial requests are disabled OR if the season can't be requested
             const checkboxDisabled = !partialRequestsEnabled || !canRequest;
 
@@ -535,26 +554,30 @@
                 : (seasonNumber === 0 ? JE.t('jellyseerr_season_specials') : JE.t('jellyseerr_season_name', { number: seasonNumber }));
 
             // All interpolated values are escaped via escapeHtml() to prevent XSS
-            seasonItem.innerHTML = `
-                <input type="checkbox" class="jellyseerr-season-checkbox" data-season-number="${escapeHtml(seasonNumber)}" ${checkboxDisabled ? 'disabled' : ''} style="${!partialRequestsEnabled ? 'cursor: not-allowed;' : ''}">
+            // The checkbox is never replaced: a redraw would take a TV remote's focus with it,
+            // and the next arrow press would then move around the page behind the window.
+            let checkbox = seasonItem.querySelector('.jellyseerr-season-checkbox');
+            if (!checkbox) {
+                seasonItem.innerHTML = `<input type="checkbox" class="jellyseerr-season-checkbox" data-season-number="${escapeHtml(seasonNumber)}" style="${!partialRequestsEnabled ? 'cursor: not-allowed;' : ''}">`;
+                checkbox = seasonItem.firstElementChild;
+            }
+            if (checkboxDisabled && document.activeElement === checkbox) {
+                checkbox.closest('.jellyseerr-season-modal')?.querySelector('.jellyseerr-modal-button')?.focus();
+            }
+            checkbox.disabled = checkboxDisabled;
+            while (checkbox.nextSibling) checkbox.nextSibling.remove();
+            checkbox.insertAdjacentHTML('afterend', `
                 <div class="jellyseerr-season-info">
                     <div class="jellyseerr-season-name">${escapeHtml(displayName)}</div>
                     <div class="jellyseerr-season-meta">${escapeHtml((season.airDate || season.jeYear || '').substring(0, 4))}<span class="jellyseerr-meta-eps"> &middot; ${escapeHtml(season.episodeCount || 0)} ep</span></div>
                 </div>
                 <div class="jellyseerr-season-episodes">${escapeHtml(season.episodeCount || 0)} ep</div>
                 <div class="jellyseerr-season-status jellyseerr-season-status-${escapeHtml(statusClass)}">${escapeHtml(statusText)}</div>
-            `;
-
-            if(existingCheckbox) {
-                seasonItem.querySelector('.jellyseerr-season-checkbox').checked = isChecked;
-            }
+            `);
 
             seasonItem.classList.toggle('disabled', !canRequest);
 
-            // Add/Update inline download progress
-            const existingProgress = seasonItem.querySelector('.jellyseerr-inline-progress');
-            if (existingProgress) existingProgress.remove();
-
+            // Add inline download progress
             if (hasSeasonDownloads && modeDownloads.length > 0) {
                 const seasonDownloads = modeDownloads.filter(ds => ds.episode?.seasonNumber === seasonNumber);
                 if (seasonDownloads.length > 0) {

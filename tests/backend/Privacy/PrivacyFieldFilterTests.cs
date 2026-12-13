@@ -210,9 +210,35 @@ public class PrivacyFieldFilterTests
         var dto = WithAuxiliaryFields(new BaseItemDto { Id = id, Type = Enum.Parse<BaseItemKind>(kind), Name = "Title", Overview = "Plot", UserData = new UserItemDataDto { Key = "test" } });
         await f.Invoke(dto, controller, action);
         Assert.Equal(Links().Select(l => l.Url), dto.ExternalUrls.Select(l => l.Url));
-        Assert.Null(dto.RemoteTrailers); Assert.NotNull(dto.Path); Assert.DoesNotContain("Secret", dto.Path);
-        Assert.Null(Assert.Single(dto.People).Role);
+        // Only title replacement scrubs the rest; hiding descriptions alone leaves it (#1134).
+        if (replaceTitle)
+        {
+            Assert.Null(dto.RemoteTrailers); Assert.NotNull(dto.Path); Assert.DoesNotContain("Secret", dto.Path);
+            Assert.Null(Assert.Single(dto.People).Role);
+        }
+        else
+        {
+            Assert.NotNull(dto.RemoteTrailers); Assert.Equal("/Secret", dto.Path);
+            Assert.Equal("Secret role", Assert.Single(dto.People).Role);
+        }
         Assert.Equal("Title", dto.Name);
+    }
+
+    // #1134: with only descriptions hidden, a custom track name and the file names stay as they are.
+    [Fact]
+    public async Task HidingOnlyDescriptionsKeepsTitleTrackNamesAndPaths()
+    {
+        using var f = new Fixture();
+        f.Plugin.Plugin.Configuration.SpoilerReplaceTitle = false;
+        var dto = f.Episode();
+        dto.MediaStreams = [new MediaStream { Title = "zh-en" }];
+        dto.MediaSources = [new MediaSourceInfo { Name = "Version", Path = "/Secret.mkv", MediaStreams = [new MediaStream { Title = "zh-en" }] }];
+        await f.Invoke(dto, "UserLibrary", "GetItem");
+        Assert.NotEqual("Secret plot", dto.Overview);
+        Assert.Equal("Secret ending", dto.Name); Assert.Equal("/Secret.mkv", dto.Path);
+        Assert.Equal("zh-en", dto.MediaStreams[0].Title);
+        Assert.Equal("zh-en", dto.MediaSources[0].MediaStreams[0].Title);
+        Assert.Equal("Version", dto.MediaSources[0].Name); Assert.Equal("/Secret.mkv", dto.MediaSources[0].Path);
     }
 
     // The reproduction's denied side: a replaced title must not come back through a link.
@@ -257,5 +283,77 @@ public class PrivacyFieldFilterTests
         using var f = new Fixture(); f.Plugin.Plugin.Configuration.SpoilerBlurEnabled = enabled;
         var dto = f.Episode(); await f.Invoke(dto, controller, action);
         Assert.Equal("Secret ending", dto.Name); Assert.Equal("Secret plot", dto.Overview);
+    }
+
+    // A guarded episode the filter can't judge from its DTO (no UserData, as lite clients ask) is
+    // looked up server-side, as is each guarded search hint. The viewer used to be read from the
+    // database once per such item; now once per response, and again for the next one.
+    private static Jellyfin.Database.Implementations.Entities.User Viewer(Fixture f)
+    {
+        var viewer = new Jellyfin.Database.Implementations.Entities.User("viewer", "default", "default") { Id = f.User };
+        f.Users.Setup(u => u.GetUserById(f.User)).Returns(viewer);
+        return viewer;
+    }
+
+    private static Guid LibraryEpisode(Fixture f, Jellyfin.Database.Implementations.Entities.User viewer, bool played, Guid? id = null)
+    {
+        var episode = new MediaBrowser.Controller.Entities.TV.Episode { Id = id ?? Guid.NewGuid(), SeriesId = f.Series };
+        f.Library.Setup(l => l.GetItemById(episode.Id)).Returns(episode);
+        f.Data.Setup(d => d.GetUserData(viewer, episode)).Returns(new MediaBrowser.Controller.Entities.UserItemData { Key = "episode", Played = played });
+        return episode.Id;
+    }
+
+    private static BaseItemDto LiteEpisode(Fixture f, Jellyfin.Database.Implementations.Entities.User viewer, bool played)
+    {
+        var dto = f.Episode(); dto.UserData = null;
+        LibraryEpisode(f, viewer, played, dto.Id);
+        return dto;
+    }
+
+    [Fact]
+    public async Task EpisodesWithoutUserDataReadTheViewerOncePerResponse()
+    {
+        using var f = new Fixture(); var viewer = Viewer(f);
+        var hidden = LiteEpisode(f, viewer, false); var watched = LiteEpisode(f, viewer, true); var alsoHidden = LiteEpisode(f, viewer, false);
+        await f.Invoke(new QueryResult<BaseItemDto> { Items = [hidden, watched, alsoHidden], TotalRecordCount = 3 });
+        Assert.Equal("Season 2, Episode 3", hidden.Name); Assert.NotEqual("Secret plot", hidden.Overview);
+        Assert.Equal("Season 2, Episode 3", alsoHidden.Name);
+        Assert.Equal("Secret ending", watched.Name); Assert.Equal("Secret plot", watched.Overview);
+        f.Users.Verify(u => u.GetUserById(f.User), Times.Once);
+        // Nothing is kept between requests: the next response reads the viewer again.
+        var next = LiteEpisode(f, viewer, false); await f.Invoke(next, "UserLibrary", "GetItem");
+        Assert.Equal("Season 2, Episode 3", next.Name);
+        f.Users.Verify(u => u.GetUserById(f.User), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task SearchHintsCheckEveryGuardedHintWithOneViewerRead()
+    {
+        using var f = new Fixture(); var viewer = Viewer(f);
+        MediaBrowser.Model.Search.SearchHint Hint(bool played) => new()
+        {
+            Id = LibraryEpisode(f, viewer, played), Type = BaseItemKind.Episode, Name = "Secret ending", MatchedTerm = "Secret",
+            ParentIndexNumber = 2, IndexNumber = 3,
+        };
+        var hidden = Hint(false); var watched = Hint(true); var alsoHidden = Hint(false);
+        await f.Invoke(new MediaBrowser.Model.Search.SearchHintResult(new[] { hidden, watched, alsoHidden }, 3), "Search", "GetSearchHints");
+        Assert.Equal("Season 2, Episode 3", hidden.Name); Assert.Null(hidden.MatchedTerm);
+        Assert.Equal("Season 2, Episode 3", alsoHidden.Name); Assert.Null(alsoHidden.MatchedTerm);
+        Assert.Equal("Secret ending", watched.Name); Assert.Equal("Secret", watched.MatchedTerm);
+        f.Users.Verify(u => u.GetUserById(f.User), Times.Once);
+    }
+
+    // Unchanged: a failed viewer read fails closed for that item and is not remembered, so the next
+    // item reads the viewer again and its own played state still counts.
+    [Fact]
+    public async Task AFailedViewerReadFailsClosedAndIsRetriedForTheNextItem()
+    {
+        using var f = new Fixture(); var viewer = Viewer(f);
+        var first = LiteEpisode(f, viewer, true); var second = LiteEpisode(f, viewer, true);
+        f.Users.SetupSequence(u => u.GetUserById(f.User)).Throws(new InvalidOperationException("database is locked")).Returns(viewer);
+        await f.Invoke(new QueryResult<BaseItemDto> { Items = [first, second], TotalRecordCount = 2 });
+        Assert.Equal("Season 2, Episode 3", first.Name);
+        Assert.Equal("Secret ending", second.Name);
+        f.Users.Verify(u => u.GetUserById(f.User), Times.Exactly(2));
     }
 }

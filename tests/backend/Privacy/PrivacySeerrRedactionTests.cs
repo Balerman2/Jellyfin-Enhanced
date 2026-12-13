@@ -803,6 +803,22 @@ public class PrivacySeerrRedactionTests
         Assert.Equal(2, (int?)body["page"]); Assert.Equal(9, (int?)body["totalPages"]);
     }
 
+    // Each guarded movie on a list is checked for a played state, which used to read the caller from
+    // the database once per movie. One response now reads the caller once.
+    [Fact]
+    public void AListChecksEveryGuardedMovieWithOneCallerRead()
+    {
+        using var f = new Fixture(); f.GuardMovie("101"); f.GuardMovie("102", played: true); f.GuardMovie("103");
+        var json = "{\"page\":1,\"totalPages\":1,\"results\":["
+            + string.Join(",", new[] { 101, 102, 103 }.Select(id => "{\"id\":" + id + ",\"title\":\"Film " + id + "\",\"overview\":\"Plot " + id + "\"}"))
+            + "]}";
+        var results = f.SeerrObject(json, "/api/v1/discover/movies?page=1")["results"]!.AsArray();
+        Assert.Equal("Spoiler Guard activated", (string?)results[0]!["overview"]);
+        Assert.Equal("Plot 102", (string?)results[1]!["overview"]);
+        Assert.Equal("Spoiler Guard activated", (string?)results[2]!["overview"]);
+        f.Users.Verify(u => u.GetUserById(f.UserId), Times.Once);
+    }
+
     [Fact]
     public void ListsMatchThroughMediaInfoAndKeepPeopleAndOtherKinds()
     {
@@ -1092,16 +1108,30 @@ public class PrivacySeerrRedactionTests
         Assert.NotNull(rows.ForTitle(false, "7", null, Guid.NewGuid().ToString(), copy4k.Id.ToString()));
     }
 
-    // On an episode, episode descriptions decide, even with series descriptions allowed.
-    [Fact]
-    public void AGuestsCharacterGoesWithEpisodeDescriptionsNotSeriesOnes()
+    // As on the library item, title replacement decides; hiding descriptions alone keeps the name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGuestsCharacterGoesWithTitleReplacementNotDescriptions(bool replaceTitle)
     {
         using var f = new Fixture(); f.GuardSeries();
-        f.Config.SpoilerReplaceTitle = false; f.Config.SpoilerStripSeriesOverview = false; f.Config.SpoilerStripCast = false;
+        f.Config.SpoilerReplaceTitle = replaceTitle; f.Config.SpoilerStripCast = false;
         const string Season = "{\"season_number\":2,\"episodes\":[{\"episode_number\":1,\"guest_stars\":[{\"name\":\"Actor\",\"character\":\"Secret role\"}]}]}";
         var guest = f.Tmdb(Season, "tv/1433/season/2")["episodes"]![0]!["guest_stars"]![0]!;
         Assert.Equal("Actor", (string?)guest["name"]);
-        Assert.Null(guest["character"]);
+        Assert.Equal(replaceTitle ? null : "Secret role", (string?)guest["character"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EpisodeStillsFollowKeepEpisodeThumbnails(bool keep)
+    {
+        using var f = new Fixture(); f.GuardSeries();
+        f.Config.SpoilerKeepEpisodeThumbnails = keep;
+        const string Season = "{\"season_number\":2,\"episodes\":[{\"episode_number\":1,\"still_path\":\"/still.jpg\"}]}";
+        var episode = f.Tmdb(Season, "tv/1433/season/2")["episodes"]![0]!;
+        Assert.Equal(keep ? "/still.jpg" : null, (string?)episode["still_path"]);
     }
 
     [Fact]
